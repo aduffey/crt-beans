@@ -9,6 +9,7 @@ layout(set = 0, binding = 0, std140) uniform UBO {
 layout(push_constant) uniform Push {
     vec4 SourceSize;
     vec4 FinalViewportSize;
+    uint Rotation;
     float MaxSpotSize;
     float MinSpotSize;
     float OverscanHorizontal;
@@ -37,9 +38,13 @@ void main() {
 
     // Distance units are *scanlines heights*. delta is the distance between
     // samples on the x-axis, and has to be adjusted by the aspect ratio.
+    // FinalViewportSize is in display orientation even when the chain is
+    // rotated 90/270 degrees, so invert its aspect ratio for odd rotations.
     // Overscan changes the aspect ratio and needs to be taken into account.
-    delta = params.FinalViewportSize.x * params.FinalViewportSize.w *
-            params.SourceSize.y * params.SourceSize.z *
+    float aspect = (params.Rotation % 2u != 0u)
+        ? (params.FinalViewportSize.y * params.FinalViewportSize.z)
+        : (params.FinalViewportSize.x * params.FinalViewportSize.w);
+    delta = aspect * params.SourceSize.y * params.SourceSize.z *
             (1.0 - params.OverscanVertical) / (1.0 - params.OverscanHorizontal);
 
     // Adjust delta if we're interlacing.
