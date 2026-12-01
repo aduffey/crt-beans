@@ -143,9 +143,9 @@ def build_parser():
     parser.add_argument('--rgb-bandwidth', type=float, default=DEFAULT_CONFIG.rgb_bandwidth,
                         help='RGB signal bandwidth in Hz')
     parser.add_argument('--luma-bandwidth', type=float, default=DEFAULT_CONFIG.luma_bandwidth,
-                        help='Luma bandwidth in Hz for S-Video and NTSC')
+                        help='Luma bandwidth in Hz (default: 5.6 MHz for S-Video, 4.0 MHz for NTSC)')
     parser.add_argument('--chroma-bandwidth', type=float, default=DEFAULT_CONFIG.chroma_bandwidth,
-                        help='Chroma bandwidth in Hz for S-Video and NTSC')
+                        help='Chroma bandwidth in Hz (default: 0.7 MHz for S-Video, 1.0 MHz for NTSC)')
     parser.add_argument('--ntsc-filter-type', dest='ntsc_filter_type',
                         choices=['adaptive', 'comb', 'notch'],
                         default=DEFAULT_CONFIG.ntsc_filter_type,
