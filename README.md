@@ -17,7 +17,7 @@ There are many highly configurable shaders offering more features than this one.
 * Configurable scanlines with brightness-dependent beam width.
 * Bob and weave interlacing, plus VGA line doubling.
 * Horizontal and vertical overscan cropping.
-* Dynamic and subpixel aperture grille masks.
+* Pixel-locked RGB, dynamic, subpixel, and monochrome aperture grille masks.
 * Configurable glass diffusion ("glow") in full presets.
 * Fast variants of every preset, omitting glow for improved performance.
 

@@ -167,21 +167,21 @@ def build_parser():
                         default=DEFAULT_CONFIG.enable_masking,
                         help='Enable or disable CRT phosphor mask')
     parser.add_argument('--mask-type', '--mask', dest='mask_type',
-                        choices=['bandlimit', 'dynamic', 'dynamic2', 'monochrome', 'subpixel', 'coverage', 'additive', 'additive2', 'tiled', 'none'],
+                        choices=['rgb', 'dynamic', 'dynamic2', 'bandlimit', 'monochrome', 'subpixel', 'coverage', 'additive', 'additive2', 'tiled', 'none'],
                         default=DEFAULT_CONFIG.mask_type,
                         help='Type of phosphor mask to apply')
-    parser.add_argument('--mask-pattern', dest='subpixel_mask_pattern', type=int, choices=[0, 1, 2, 3],
+    parser.add_argument('--mask-pattern', dest='subpixel_mask_pattern', type=int, choices=[-1, 0, 1, 2, 3, 4],
                         default=DEFAULT_CONFIG.subpixel_mask_pattern,
-                        help='Static mask size for subpixel and monochrome (0=2 pixels, 1=3 pixels, 2=4 pixels, 3=5 pixels)')
+                        help='Static mask size for rgb, subpixel, and monochrome (-1=auto, 0=2 pixels, 1=3 pixels, 2=4 pixels, 3=5 pixels, 4=6 pixels)')
     parser.add_argument('--tiled-mask-type', choices=['slot', 'aperture'],
                         default=DEFAULT_CONFIG.tiled_mask_type,
                         help='Tiled mask texture type')
     parser.add_argument('--mask-triads', type=float, default=DEFAULT_CONFIG.mask_triads,
-                        help='Number of mask triads across screen')
+                        help='Target phosphor triads across screen (dynamic and auto static width)')
     parser.add_argument('--mask-amount', type=float, default=DEFAULT_CONFIG.mask_amount,
                         help='Phosphor mask blend amount')
     parser.add_argument('--mask-smoothness', type=float, default=DEFAULT_CONFIG.mask_smoothness,
-                        help='Mask smoothness from 0 to 1 (dynamic, dynamic2, monochrome)')
+                        help='Mask smoothness from 0 to 1 (rgb, dynamic, bandlimit, monochrome)')
 
     # Diffusion options
     parser.add_argument('--diffusion', action=argparse.BooleanOptionalAction,
