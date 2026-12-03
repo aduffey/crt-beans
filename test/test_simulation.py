@@ -27,6 +27,7 @@ class TestSimulationConfig(unittest.TestCase):
         self.assertEqual(cfg.scanline_method, DEFAULT_CONFIG.scanline_method)
         self.assertEqual(cfg.mask_type, 'rgb')
         self.assertEqual(cfg.subpixel_mask_pattern, -1)
+        self.assertEqual(cfg.mask_triads, 500.0)
         self.assertEqual(cfg.mask_smoothness, 0.0)
         self.assertEqual(cfg.diffusion_type, 'gaussian')
         self.assertEqual(cfg.output_resolution, (2160, 2880))
@@ -770,10 +771,17 @@ class TestMaskTypes(unittest.TestCase):
         np.testing.assert_array_equal(m6, m5)
         self.assertEqual(cov6, cov5)
 
-        # Auto width (-1) targets ~490 triads clamped to [2, 5].
+        # Auto width (-1) targets mask_triads (default 500) clamped to [2, 5].
         for width, expected_pattern in ((960, 0), (1067, 0), (1440, 1), (1920, 2), (2880, 3)):
             auto_m, auto_cov = masking.generate_subpixel_mask((2, width), -1)
             exp_m, exp_cov = masking.generate_subpixel_mask((2, width), expected_pattern)
+            np.testing.assert_array_equal(auto_m, exp_m)
+            self.assertEqual(auto_cov, exp_cov)
+
+        # Custom target triads steer auto width (e.g. 1920px @ 600t -> 3px, @ 400t -> 5px).
+        for triads, expected_pattern in ((600.0, 1), (400.0, 3)):
+            auto_m, auto_cov = masking.generate_subpixel_mask((2, 1920), -1, mask_triads=triads)
+            exp_m, exp_cov = masking.generate_subpixel_mask((2, 1920), expected_pattern)
             np.testing.assert_array_equal(auto_m, exp_m)
             self.assertEqual(auto_cov, exp_cov)
 
@@ -953,8 +961,8 @@ class TestMaskTypes(unittest.TestCase):
         np.testing.assert_allclose(out_over, overshoot, atol=1e-6)
 
     def test_rgb_mask_auto_bloom_and_smoothness(self):
-        # Case 1: Explicit 2px (pattern=0) and low-width auto (< 1225px) disable the mask
-        for width in (960, 1067, 1080, 1224):
+        # Case 1: Explicit 2px (pattern=0) and low-width auto (< 1250px at default 500t) disable the mask
+        for width in (960, 1067, 1080, 1234, 1249):
             img = np.full((2, width, 3), [0.2, 0.5, 0.9], dtype=np.float32)
             for mit in (0.0, 0.5, 1.0):
                 out_auto = masking.apply_rgb_mask(img, mask_pattern=-1, smoothness=0.0, mitigation=mit)
@@ -965,10 +973,24 @@ class TestMaskTypes(unittest.TestCase):
             out_p2 = masking.apply_rgb_mask(img_1440, mask_pattern=0, smoothness=0.0, mitigation=mit)
             np.testing.assert_array_equal(out_p2, img_1440)
 
-        # Case 2: Auto mode (-1) resolves expected integer widths across standard resolutions
-        for width, expected_pattern in ((1225, 1), (1234, 1), (1440, 1), (1920, 2), (2160, 2), (2560, 3), (2880, 4)):
+        # Case 2: Auto mode (-1) resolves expected integer widths at default 500 triads
+        for width, expected_pattern in ((1250, 1), (1440, 1), (1920, 2), (2160, 2), (2560, 3), (2880, 4)):
             img = np.full((1, width, 3), [0.25, 0.45, 0.75], dtype=np.float32)
             out_auto = masking.apply_rgb_mask(img, mask_pattern=-1, smoothness=0.1, mitigation=1.0)
+            out_exp = masking.apply_rgb_mask(img, mask_pattern=expected_pattern, smoothness=0.1, mitigation=1.0)
+            np.testing.assert_array_equal(out_auto, out_exp)
+
+        # Custom target triads steer auto width (including 1080p 8:7 @ 490t, 1080p cutoff @ 580t, 1440p @ 600t, 4K @ 580t/700t)
+        for width, triads, expected_pattern in (
+            (1234, 490.0, 1),
+            (1440, 570.0, 1),
+            (1440, 580.0, 0),  # rounds to p=2 -> off
+            (1920, 600.0, 1),
+            (2880, 580.0, 3),
+            (2880, 700.0, 2),
+        ):
+            img = np.full((1, width, 3), [0.25, 0.45, 0.75], dtype=np.float32)
+            out_auto = masking.apply_rgb_mask(img, mask_pattern=-1, smoothness=0.1, mitigation=1.0, mask_triads=triads)
             out_exp = masking.apply_rgb_mask(img, mask_pattern=expected_pattern, smoothness=0.1, mitigation=1.0)
             np.testing.assert_array_equal(out_auto, out_exp)
 
@@ -1092,10 +1114,17 @@ class TestMaskTypes(unittest.TestCase):
                     elif mitigation == 1.0:
                         np.testing.assert_allclose(out.mean(axis=1), image[:, 0], atol=3e-5)
 
-        # Auto width (-1) targets ~490 repeats clamped to >= 2.
+        # Auto width (-1) targets mask_triads (default 500) clamped to >= 2.
         for width, expected_pattern in ((640, 0), (960, 0), (1440, 1), (1920, 2), (2880, 4)):
             auto_m, auto_cov = masking.generate_monochrome_mask((2, width), -1)
             exp_m, exp_cov = masking.generate_monochrome_mask((2, width), expected_pattern)
+            np.testing.assert_array_equal(auto_m, exp_m)
+            self.assertEqual(auto_cov, exp_cov)
+
+        # Custom target triads steer monochrome auto width (e.g. 2880px @ 580t -> 5px, @ 700t -> 4px).
+        for triads, expected_pattern in ((580.0, 3), (700.0, 2)):
+            auto_m, auto_cov = masking.generate_monochrome_mask((2, 2880), -1, mask_triads=triads)
+            exp_m, exp_cov = masking.generate_monochrome_mask((2, 2880), expected_pattern)
             np.testing.assert_array_equal(auto_m, exp_m)
             self.assertEqual(auto_cov, exp_cov)
 
@@ -1113,20 +1142,30 @@ class TestMaskTypes(unittest.TestCase):
             masking.apply_mask(image, 'dynamic2', mask_triads=24, mask_smoothness=0.25),
         )
 
-        # rgb uses smoothness and ignores mask_triads.
+        # rgb uses smoothness; explicit width ignores mask_triads while auto (-1) uses it.
         rgb_base = masking.apply_mask(image, 'rgb', mask_pattern=1, mask_triads=24, mask_smoothness=0.0)
         rgb_other_triads = masking.apply_mask(image, 'rgb', mask_pattern=1, mask_triads=600, mask_smoothness=0.0)
         rgb_smooth = masking.apply_mask(image, 'rgb', mask_pattern=1, mask_triads=24, mask_smoothness=0.5)
         np.testing.assert_array_equal(rgb_base, rgb_other_triads)
         self.assertGreater(float(np.abs(rgb_base - rgb_smooth).max()), 0.05)
+        rgb_auto_p3 = masking.apply_mask(image, 'rgb', mask_pattern=-1, mask_triads=48.0, mask_smoothness=0.0)
+        np.testing.assert_array_equal(rgb_auto_p3, rgb_base)
 
         for mode in ('subpixel', 'monochrome'):
-            for pattern in (-1, 0, 1, 2, 3, 4):
+            # Explicit widths ignore both mask_triads and mask_smoothness.
+            for pattern in (0, 1, 2, 3, 4):
                 baseline = masking.apply_mask(image, mode, pattern)
                 for smoothness in (0.5, 1.0):
                     np.testing.assert_array_equal(
                         masking.apply_mask(image, mode, pattern, mask_triads=24,
                                            mask_smoothness=smoothness), baseline)
+            # Auto width (-1) uses mask_triads and still ignores mask_smoothness.
+            auto_base = masking.apply_mask(image, mode, -1, mask_triads=48.0)
+            np.testing.assert_array_equal(auto_base, masking.apply_mask(image, mode, 1))
+            for smoothness in (0.5, 1.0):
+                np.testing.assert_array_equal(
+                    masking.apply_mask(image, mode, -1, mask_triads=48.0,
+                                       mask_smoothness=smoothness), auto_base)
 
     def test_coverage_mask(self):
         out = masking.apply_mask(self.img, 'coverage', 1, 'slot', 550.0, 1.0)
@@ -1331,6 +1370,7 @@ class TestCLIParser(unittest.TestCase):
         self.assertTrue(args.diffusion)
         self.assertEqual(args.mask_type, 'rgb')
         self.assertEqual(args.subpixel_mask_pattern, -1)
+        self.assertEqual(args.mask_triads, 500.0)
         self.assertEqual(args.diffusion_type, 'gaussian')
         self.assertEqual(args.interlacing_type, 'weave')
         self.assertTrue(args.odd_field_first)

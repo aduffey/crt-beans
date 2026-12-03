@@ -4,8 +4,6 @@
 #define PI 3.141592653589793
 #endif
 
-const float AUTO_MASK_TARGET_TRIADS = 490.0;
-
 // This function generates a static, subpixel-aware mask.
 //
 // Note this approach limits phosphor triad counts to integer divisors of the
@@ -19,15 +17,23 @@ const float AUTO_MASK_TARGET_TRIADS = 490.0;
 //         0.0: RGB
 //         1.0: BGR
 //     pixels_per_triad: The number of monitor pixels used to simulate one
-//         phosphor triad. 1.0 selects an automatic width targeting ~490 triads
+//         phosphor triad. 1.0 selects an automatic width targeting mask_triads
 //         (clamped to 2..5). 2.0, 3.0, 4.0, and 5.0 are supported explicitly;
 //         values above 5.0 clamp to 5.0, and values below 0.5 disable the mask.
+//     mask_triads: Target number of phosphor triads across the screen width
+//         when pixels_per_triad is in auto mode (1.0).
 //
 // Returns:
 //     A vec4 with the rgb components containing the rgb values to apply the
 //     mask on the current pixel, and the a component containing the mask
 //     coverage (the inverse of the proportion of active subpixels).
-vec4 subpixel_aperture_grille(vec2 coord, vec4 output_size, float subpixel_pattern, float pixels_per_triad) {
+vec4 subpixel_aperture_grille(
+    vec2 coord,
+    vec4 output_size,
+    float subpixel_pattern,
+    float pixels_per_triad,
+    float mask_triads
+) {
     if (pixels_per_triad < 0.5) {
         return vec4(1.0);
     }
@@ -36,7 +42,7 @@ vec4 subpixel_aperture_grille(vec2 coord, vec4 output_size, float subpixel_patte
     vec3 mask = vec3(1.0);
     float mask_coverage = 1.0;
     int triad_pixels = (pixels_per_triad < 1.5)
-        ? clamp(int(floor(output_size.x / AUTO_MASK_TARGET_TRIADS + 0.5)), 2, 5)
+        ? clamp(int(floor(output_size.x / mask_triads + 0.5)), 2, 5)
         : clamp(int(round(pixels_per_triad)), 2, 5);
     if (subpixel_pattern < 0.5) { // RGB subpixels
         if (triad_pixels == 2) { // <=1080p
@@ -120,8 +126,8 @@ vec4 subpixel_aperture_grille(vec2 coord, vec4 output_size, float subpixel_patte
 //
 // pixels_per_triad:
 //     < 0.5: disabled
-//     1.0: auto mode targeting ~490 triads across the screen width (disabled
-//         when the rounded width is < 3 pixels, i.e. width < 1225 pixels)
+//     1.0: auto mode targeting mask_triads across the screen width (disabled
+//         when the rounded width is < 3 pixels)
 //     2.0: disabled (3-way RGB separation requires at least 3 pixels)
 //     >= 3.0: exact integer pixels per triad
 //
@@ -133,6 +139,7 @@ vec3 apply_rgb_mask(
     vec2 coord,
     vec4 output_size,
     float pixels_per_triad,
+    float mask_triads,
     float smoothness,
     float mitigation
 ) {
@@ -140,7 +147,7 @@ vec3 apply_rgb_mask(
         return pixel_value;
     }
     float p = (pixels_per_triad < 1.5)
-        ? floor(output_size.x / AUTO_MASK_TARGET_TRIADS + 0.5)
+        ? floor(output_size.x / mask_triads + 0.5)
         : round(pixels_per_triad);
     if (p < 2.5) {
         return pixel_value;
@@ -231,14 +238,14 @@ vec3 apply_dynamic_mask(
 
 // Static monochrome repeats (independent of subpixels): WB, WWB, WWBB, WWWBB,
 // WWWBBB, etc. Split each repeat evenly, assigning an odd repeat's extra pixel
-// to white. pixels_per_repeat == 1.0 selects an automatic width targeting ~490
-// repeats (clamped to >= 2).
-vec4 monochrome_mask(vec2 coord, vec4 output_size, float pixels_per_repeat) {
+// to white. pixels_per_repeat == 1.0 selects an automatic width targeting
+// mask_triads repeats (clamped to >= 2).
+vec4 monochrome_mask(vec2 coord, vec4 output_size, float pixels_per_repeat, float mask_triads) {
     if (pixels_per_repeat < 0.5) {
         return vec4(1.0);
     }
     int period = (pixels_per_repeat < 1.5)
-        ? max(int(floor(output_size.x / AUTO_MASK_TARGET_TRIADS + 0.5)), 2)
+        ? max(int(floor(output_size.x / mask_triads + 0.5)), 2)
         : int(round(pixels_per_repeat));
     if (period < 2) {
         return vec4(1.0);

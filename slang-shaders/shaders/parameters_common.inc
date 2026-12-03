@@ -10,7 +10,7 @@
 #pragma parameter MaskSmoothness "Mask smoothness" 0.0 0.0 1.0 0.05
 #pragma parameter SubpixelPattern "Monitor subpixel pattern (0: RGB, 1: BGR)" 0.0 0.0 1.0 1.0
 #pragma parameter SubpixelMaskPattern "Static mask width (1: auto, 2-6: pixels per repeat)" 1.0 1.0 6.0 1.0
-#pragma parameter DynamicMaskTriads "Dynamic mask phosphor triads (per screen width)" 550.0 400.0 800.0 25.0
+#pragma parameter DynamicMaskTriads "Target phosphor triads (dynamic / auto width)" 500.0 400.0 800.0 10.0
 #pragma parameter MaskMitigation "Mask brightness boost" 1.0 0.0 1.0 0.05
 #pragma parameter GlowSigma "Glow width (proportion of screen height)" 0.05 0.01 0.10 0.01
 #pragma parameter GlowAmount "Glow amount (mix ratio)" 0.04 0.0 0.10 0.005

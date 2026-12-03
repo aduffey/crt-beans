@@ -42,13 +42,13 @@ This parameter sets the mask simulation type.
 | 3 | Dynamic |
 | 4 | Monochrome |
 
-The **RGB** mask is the default. It is a pixel-locked harmonic [aperture grille](https://en.wikipedia.org/wiki/Aperture_grille) that takes integer pixels per triad directly via **Static mask width**. Because each triad repeats on an exact integer number of output pixels, it avoids the phase-drift beating of fractional triad counts. It separates red, green, and blue at the full-pixel level rather than relying on physical subpixel layouts, so it works consistently on RGB/BGR LCDs, OLEDs (WOLED, QD-OLED), and in TATE mode (rotated). At 3 pixels per triad it produces exact zero-crosstalk R/G/B columns (`dc0 = 1/3`); at 4 or more pixels per triad it uses the first two harmonics (`dc0 = 3/8`) and blends per color channel by blooming bright phosphors—shedding the second harmonic before the first so peaks stay at `1.0`, spatial mean is preserved, and dark gaps stay black deeper into midtones. True 3-channel RGB separation requires at least 3 pixels per triad, so the RGB mask automatically disables itself when auto width resolves below 3 pixels (viewport width `< 1225`, such as 720p, Steam Deck 800p, or 1080p TATE) or when Static mask width is manually set to `2`.
+The **RGB** mask is the default. It is a pixel-locked harmonic [aperture grille](https://en.wikipedia.org/wiki/Aperture_grille) that takes integer pixels per triad directly via **Static mask width**. Because each triad repeats on an exact integer number of output pixels, it avoids the phase-drift beating of fractional triad counts. It separates red, green, and blue at the full-pixel level rather than relying on physical subpixel layouts, so it works consistently on RGB/BGR LCDs, OLEDs (WOLED, QD-OLED), and in TATE mode (rotated). At 3 pixels per triad it produces exact zero-crosstalk R/G/B columns (`dc0 = 1/3`); at 4 or more pixels per triad it uses the first two harmonics (`dc0 = 3/8`) and blends per color channel by blooming bright phosphors—shedding the second harmonic before the first so peaks stay at `1.0`, spatial mean is preserved, and dark gaps stay black deeper into midtones. True 3-channel RGB separation requires at least 3 pixels per triad, so the RGB mask automatically disables itself when auto width resolves below 3 pixels (viewport width `< 1250` at the default target of `500` triads, such as 720p, Steam Deck 800p, or 1080p TATE) or when Static mask width is manually set to `2`.
 
 The **Subpixel** mask is an alternative for low resolution devices with standard RGB or BGR subpixel stripes. Note that the number of phosphor triads that the subpixel mask simulates will vary depending on the output monitor's resolution. Because this mask type relies on awareness of the monitor's subpixel pattern, it will not work correctly for some monitors or orientations (e.g. OLEDs with non-standard subpixels or TATE mode).
 
-The **Dynamic** mask is a continuous harmonic aperture grille synthesized from up to the first two harmonics of the phosphor pulse wave using **Dynamic mask triads**, targeting the requested triad count across the screen regardless of monitor resolution. It phases in the first harmonic over `[2.0, 3.0]` and the second harmonic over `[4.0, 5.0]` pixels per triad (`OutputSize.x / mask_triads`) via `smoothstep`, blends per channel by blooming bright phosphors (shedding the second harmonic before the first), and applies the first-harmonic ramp post-bloom so the `[2.0, 3.0]` transition attenuates uniformly across darks, midtones, and highlights. Like RGB, it does not depend on the monitor's subpixel arrangement. Subpixel and RGB also simulate aperture grilles.
+The **Dynamic** mask is a continuous harmonic aperture grille synthesized from up to the first two harmonics of the phosphor pulse wave using **Target phosphor triads**, targeting the requested triad count across the screen regardless of monitor resolution. It phases in the first harmonic over `[2.0, 3.0]` and the second harmonic over `[4.0, 5.0]` pixels per triad (`OutputSize.x / mask_triads`) via `smoothstep`, blends per channel by blooming bright phosphors (shedding the second harmonic before the first), and applies the first-harmonic ramp post-bloom so the `[2.0, 3.0]` transition attenuates uniformly across darks, midtones, and highlights. Like RGB, it does not depend on the monitor's subpixel arrangement. Subpixel and RGB also simulate aperture grilles.
 
-**Monochrome** repeats white and black output pixels horizontally, splitting each repeat evenly and assigning an odd repeat's extra pixel to white. It applies the same mask value to all three color channels, preserving the input colors. It shares **Static mask width** with RGB and subpixel and is independent of the dynamic triad count and monitor subpixel arrangement.
+**Monochrome** repeats white and black output pixels horizontally, splitting each repeat evenly and assigning an odd repeat's extra pixel to white. It applies the same mask value to all three color channels, preserving the input colors. It shares **Static mask width** with RGB and subpixel and is independent of the monitor subpixel arrangement.
 
 Disabling the mask is recommended for low resolution devices with uncommon subpixel layouts (e.g. the Steam Deck OLED) or to simulate masks with very high phosphor density (e.g. good CRT monitors).
 
@@ -62,21 +62,24 @@ Ranges from 0.0 (default) to 1.0 and applies to **RGB** and **Dynamic**:
 
 Smoothness has no effect on subpixel, monochrome, or when masking is disabled. The Python reference exposes the same control as `--mask-smoothness` with `--mask-type rgb`, `dynamic` (or `dynamic2`), or the reference `bandlimit` mask.
 
-### Dynamic mask triads
+### Target phosphor triads
 
-This parameter controls the resolution of the phosphor mask for **Dynamic** (`MaskType = 3`). A value of 550 means that there will be 550 of each of the red, green, and blue phosphors across the simulated screen width.
+This parameter (`DynamicMaskTriads`, range `400`–`800` in steps of `10`, default `500`) sets the desired number of red, green, and blue phosphor triads across the simulated screen width:
 
-This has no effect when the mask type is set to disabled, subpixel, RGB, or monochrome.
+- **Dynamic (`MaskType = 3`):** Uses this triad count directly.
+- **RGB, Subpixel, and Monochrome with Static mask width set to `1` (auto):** Uses this triad count as the target for choosing the integer repeat width (`floor(OutputSize.x / DynamicMaskTriads + 0.5)`). Because auto mode rounds to discrete integer pixel widths, changes only take effect when crossing a rounding threshold—and in **RGB** mode, raising the target high enough that the rounded width drops below `3` pixels (e.g., `580+` at 1080p 4:3) disables the mask.
+
+It has no effect when masking is disabled or when Static mask width is set to an explicit width (`2`–`6`). The shader parameter retains its internal ID `DynamicMaskTriads` so saved presets keep their settings.
 
 ### Static mask width and monitor subpixel pattern
 
 Static mask width (`SubpixelMaskPattern`) controls how many monitor pixels are used for each repeating unit in the **RGB**, **subpixel**, and **monochrome** masks. It ranges from `1` to `6` (shader default: `1`, auto):
 
-- **1 (auto, default):** Picks an integer width targeting ~490 triads across the viewport width (`floor(OutputSize.x / 490 + 0.5)`), giving 480 triads across standard 4:3 displays at 1080p (`3` px), 1440p (`4` px), 4K (`6` px), and 5K (`8` px).
-  - **RGB:** Uses the rounded integer width when `>= 3`, and disables the mask when `< 3` (viewport width `< 1225`, such as 720p, Steam Deck 800p, or 1080p TATE).
+- **1 (auto, default):** Picks an integer width targeting **Target phosphor triads** across the viewport width (`floor(OutputSize.x / DynamicMaskTriads + 0.5)`). At the default target of `500`, standard 4:3 displays resolve to `3` px at 1080p, `4` px at 1440p, `6` px at 4K, and `8` px at 5K (480 triads across each).
+  - **RGB:** Uses the rounded integer width when `>= 3`, and disables the mask when `< 3` (viewport width `< 1250` at the default target of `500`, such as 720p, Steam Deck 800p, or 1080p TATE; 1080p 8:7 users can lower the target to `490` or select `3` explicitly).
   - **Subpixel:** Clamps the auto width to `2`–`5` pixels.
   - **Monochrome:** Clamps the auto width to `>= 2` pixels.
-- **2–6 (explicit):** Uses the chosen integer repeat width directly.
+- **2–6 (explicit):** Uses the chosen integer repeat width directly (ignoring Target phosphor triads).
   - **RGB:** `2` disables the mask (3-way RGB separation requires at least 3 pixels); `3`–`6` set exact integer pixels per triad.
   - **Subpixel:** Supports `2`–`5` pixels per triad; `6` clamps to `5`.
   - **Monochrome:** Supports `2`–`6` pixels per repeat:
@@ -93,7 +96,7 @@ Mask brightness boost accounts for the active fraction at each width. Static mas
 
 The monitor subpixel pattern (RGB/BGR) applies only to the subpixel mask and should match the monitor. If it does not, the subpixel mask may look distorted. It has no effect on RGB or monochrome.
 
-The shader width parameter retains its internal ID `SubpixelMaskPattern` so saved subpixel presets keep their settings. The Python reference uses `--mask-pattern` for RGB, subpixel, and monochrome: `-1=auto` (default), `0=2 pixels`, `1=3 pixels`, `2=4 pixels`, `3=5 pixels`, `4=6 pixels`, stored as `SimulationConfig.subpixel_mask_pattern` (with default `--mask-type rgb`).
+The shader width parameter retains its internal ID `SubpixelMaskPattern` so saved subpixel presets keep their settings. The Python reference uses `--mask-pattern` for RGB, subpixel, and monochrome: `-1=auto` (default), `0=2 pixels`, `1=3 pixels`, `2=4 pixels`, `3=5 pixels`, `4=6 pixels`, stored as `SimulationConfig.subpixel_mask_pattern` (with defaults `--mask-type rgb` and `--mask-triads 500`).
 
 ### Mask brightness boost
 

@@ -177,7 +177,7 @@ def build_parser():
                         default=DEFAULT_CONFIG.tiled_mask_type,
                         help='Tiled mask texture type')
     parser.add_argument('--mask-triads', type=float, default=DEFAULT_CONFIG.mask_triads,
-                        help='Number of mask triads across screen')
+                        help='Target phosphor triads across screen (dynamic and auto static width)')
     parser.add_argument('--mask-amount', type=float, default=DEFAULT_CONFIG.mask_amount,
                         help='Phosphor mask blend amount')
     parser.add_argument('--mask-smoothness', type=float, default=DEFAULT_CONFIG.mask_smoothness,

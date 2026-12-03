@@ -35,7 +35,7 @@ class SimulationConfig:
     # Shared static mask size for rgb, subpixel, and monochrome; keep the legacy name.
     subpixel_mask_pattern: int = -1  # -1=auto, 0=2 pixels, 1=3 pixels, 2=4 pixels, 3=5 pixels, 4=6 pixels
     tiled_mask_type: str = 'slot'  # 'slot' or 'aperture'
-    mask_triads: float = 550.0
+    mask_triads: float = 500.0
     mask_amount: float = 1.0
 
     # Diffusion

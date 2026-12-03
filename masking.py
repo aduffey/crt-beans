@@ -58,18 +58,22 @@ def blend_mask_taichi(
     return result
 
 
-AUTO_MASK_TARGET_TRIADS = 490.0
+DEFAULT_MASK_TRIADS = 500.0
 
 
-def resolve_auto_mask_width(out_width: int) -> int:
-    """Target ~490 triads across the output width, matching mask.inc."""
-    return int(np.floor(out_width / AUTO_MASK_TARGET_TRIADS + 0.5))
+def resolve_auto_mask_width(out_width: int, mask_triads: float = DEFAULT_MASK_TRIADS) -> int:
+    """Target mask_triads across the output width, matching mask.inc."""
+    return int(np.floor(out_width / mask_triads + 0.5))
 
 
-def generate_subpixel_mask(shape: tuple[int, ...], mask_pattern: int = -1) -> tuple[np.ndarray, float]:
+def generate_subpixel_mask(
+    shape: tuple[int, ...],
+    mask_pattern: int = -1,
+    mask_triads: float = DEFAULT_MASK_TRIADS,
+) -> tuple[np.ndarray, float]:
     out_height, out_width = shape[:2]
     if mask_pattern == -1:
-        period = min(max(resolve_auto_mask_width(out_width), 2), 5)
+        period = min(max(resolve_auto_mask_width(out_width, mask_triads), 2), 5)
     elif mask_pattern in (0, 1, 2, 3, 4):
         period = min(mask_pattern + 2, 5)
     else:
@@ -194,17 +198,18 @@ def apply_rgb_mask(
     mask_pattern: int = -1,
     smoothness: float = 0.0,
     mitigation: float = 1.0,
+    mask_triads: float = DEFAULT_MASK_TRIADS,
 ) -> np.ndarray:
     """Pixel-locked harmonic RGB aperture grille parameterized by integer
     pixels per triad, matching apply_rgb_mask in slang-shaders/shaders/mask.inc.
 
-    mask_pattern: -1=auto (targeting ~490 triads, off when < 3), 0=2px (off),
+    mask_pattern: -1=auto (targeting mask_triads, off when < 3), 0=2px (off),
     1=3px, 2=4px, 3=5px, 4=6px.
     """
     img = np.asarray(pixel_value, dtype=np.float32)
     out_width = img.shape[1]
     if mask_pattern == -1:
-        p_int = resolve_auto_mask_width(out_width)
+        p_int = resolve_auto_mask_width(out_width, mask_triads)
     elif mask_pattern in (0, 1, 2, 3, 4):
         p_int = mask_pattern + 2
     else:
@@ -323,11 +328,15 @@ def apply_dynamic_mask(
 apply_dynamic2_mask = apply_dynamic_mask
 
 
-def generate_monochrome_mask(shape: tuple[int, ...], mask_pattern: int = -1) -> tuple[np.ndarray, float]:
+def generate_monochrome_mask(
+    shape: tuple[int, ...],
+    mask_pattern: int = -1,
+    mask_triads: float = DEFAULT_MASK_TRIADS,
+) -> tuple[np.ndarray, float]:
     """Static monochrome grille: WB, WWB, WWBB, WWWBB, WWWBBB, etc."""
     out_height, out_width = shape[:2]
     if mask_pattern == -1:
-        period = max(resolve_auto_mask_width(out_width), 2)
+        period = max(resolve_auto_mask_width(out_width, mask_triads), 2)
     elif mask_pattern in (0, 1, 2, 3, 4):
         period = mask_pattern + 2
     else:
@@ -510,7 +519,7 @@ def apply_mask(
     mask_type: str,
     mask_pattern: int = -1,
     tiled_mask_type: str = 'slot',
-    mask_triads: float = 550.0,
+    mask_triads: float = DEFAULT_MASK_TRIADS,
     mask_amount: float = 1.0,
     *,
     mask_mitigation: float = None,
@@ -523,15 +532,15 @@ def apply_mask(
     shape = img.shape[:2]
 
     if mask_type == 'subpixel':
-        mask, coverage = generate_subpixel_mask(shape, mask_pattern)
+        mask, coverage = generate_subpixel_mask(shape, mask_pattern, mask_triads)
     elif mask_type == 'rgb':
-        return apply_rgb_mask(img, mask_pattern, mask_smoothness, mitigation)
+        return apply_rgb_mask(img, mask_pattern, mask_smoothness, mitigation, mask_triads)
     elif mask_type in ('dynamic', 'dynamic2'):
         return apply_dynamic_mask(img, mask_triads, mask_smoothness, mitigation)
     elif mask_type == 'bandlimit':
         mask, coverage = generate_bandlimit_mask(shape, mask_triads, mask_smoothness)
     elif mask_type == 'monochrome':
-        mask, coverage = generate_monochrome_mask(shape, mask_pattern)
+        mask, coverage = generate_monochrome_mask(shape, mask_pattern, mask_triads)
     elif mask_type == 'coverage':
         mask, coverage = generate_coverage_mask(shape, mask_triads)
     elif mask_type == 'additive':
