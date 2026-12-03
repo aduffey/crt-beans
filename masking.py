@@ -236,16 +236,22 @@ def apply_dynamic2_mask(
     return out.astype(np.float32)
 
 
-def generate_monochrome_mask(shape: tuple[int, ...], mask_pattern: int = 1) -> tuple[np.ndarray, float]:
+def generate_monochrome_mask(
+    shape: tuple[int, ...],
+    mask_pattern: int = 1,
+    smoothness: float = 0.0,
+) -> tuple[np.ndarray, float]:
     """Static monochrome grille: WB, WWB, WWBB, or WWWBB."""
     if mask_pattern not in (0, 1, 2, 3):
         raise AssertionError('Unhandled mask pattern')
     out_height, out_width = shape[:2]
     period = mask_pattern + 2
     white_pixels = (period + 1) // 2
-    row = (np.arange(out_width) % period < white_pixels)
+    dark_pixels = period - white_pixels
+    row = np.where(np.arange(out_width) % period < white_pixels, 1.0, smoothness)
     mask = np.broadcast_to(row[None, :, None], (out_height, out_width, 3))
-    return mask.astype(np.float32), period / white_pixels
+    coverage = period / (white_pixels + dark_pixels * smoothness)
+    return mask.astype(np.float32), float(coverage)
 
 
 def generate_additive_mask(shape: tuple[int, ...], mask_triads: float) -> tuple[np.ndarray, float]:
@@ -439,7 +445,7 @@ def apply_mask(
     elif mask_type == 'dynamic2':
         return apply_dynamic2_mask(img, mask_triads, mask_smoothness, mitigation)
     elif mask_type == 'monochrome':
-        mask, coverage = generate_monochrome_mask(shape, mask_pattern)
+        mask, coverage = generate_monochrome_mask(shape, mask_pattern, mask_smoothness)
     elif mask_type == 'coverage':
         mask, coverage = generate_coverage_mask(shape, mask_triads)
     elif mask_type == 'additive':

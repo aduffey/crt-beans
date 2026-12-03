@@ -181,7 +181,7 @@ def build_parser():
     parser.add_argument('--mask-amount', type=float, default=DEFAULT_CONFIG.mask_amount,
                         help='Phosphor mask blend amount')
     parser.add_argument('--mask-smoothness', type=float, default=DEFAULT_CONFIG.mask_smoothness,
-                        help='Mask smoothness from 0 to 1 (dynamic, dynamic2)')
+                        help='Mask smoothness from 0 to 1 (dynamic, dynamic2, monochrome)')
 
     # Diffusion options
     parser.add_argument('--diffusion', action=argparse.BooleanOptionalAction,

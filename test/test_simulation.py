@@ -938,49 +938,69 @@ class TestMaskTypes(unittest.TestCase):
         out_over = masking.apply_dynamic2_mask(overshoot, 180, smoothness=0.0, mitigation=1.0)
         np.testing.assert_allclose(out_over, overshoot, atol=1e-6)
 
-    def test_monochrome_sizes_and_brightness(self):
+    def test_monochrome_sizes_smoothness_and_brightness(self):
         tiles = ([1, 0], [1, 1, 0], [1, 1, 0, 0], [1, 1, 1, 0, 0])
         for pattern, tile in enumerate(tiles):
-            with self.subTest(pattern=pattern):
-                # Include a partial repeat and the intended 1440-pixel viewport.
-                for width in (1440, 1441):
-                    mask, coverage = masking.generate_monochrome_mask((2, width), pattern)
-                    self.assertEqual(mask.shape, (2, width, 3))
-                    self.assertEqual(mask.dtype, np.float32)
-                    expected = np.resize(tile, width)
-                    for channel in range(3):
-                        np.testing.assert_array_equal(mask[0, :, channel], expected)
-                    np.testing.assert_array_equal(mask[0], mask[1])
-                    self.assertAlmostEqual(coverage, len(tile) / sum(tile))
+            period = len(tile)
+            white_pixels = sum(tile)
+            dark_pixels = period - white_pixels
+            for smoothness in (0.0, 0.5, 0.99999, 1.0):
+                with self.subTest(pattern=pattern, smoothness=smoothness):
+                    expected_tile = [1.0 if x else smoothness for x in tile]
+                    expected_cov = period / (white_pixels + dark_pixels * smoothness)
+                    # Include a partial repeat and the intended 1440-pixel viewport.
+                    for width in (1440, 1441):
+                        mask, coverage = masking.generate_monochrome_mask((2, width), pattern, smoothness)
+                        self.assertEqual(mask.shape, (2, width, 3))
+                        self.assertEqual(mask.dtype, np.float32)
+                        expected = np.resize(expected_tile, width).astype(np.float32)
+                        for channel in range(3):
+                            np.testing.assert_allclose(mask[0, :, channel], expected, atol=1e-6)
+                        np.testing.assert_array_equal(mask[0], mask[1])
+                        self.assertAlmostEqual(coverage, expected_cov, places=6)
 
-                mask, coverage = masking.generate_monochrome_mask((2, 1440), pattern)
-                np.testing.assert_allclose(mask.mean(axis=(0, 1)), 1 / coverage, atol=3e-5)
-                image = np.full_like(mask, [0.1, 0.3, 0.8])
-                for mitigation in (0.0, 0.5, 1.0):
+                    mask, coverage = masking.generate_monochrome_mask((2, 1440), pattern, smoothness)
+                    np.testing.assert_allclose(mask.mean(axis=(0, 1)), 1 / coverage, atol=3e-5)
+                    image = np.full_like(mask, [0.1, 0.3, 0.8])
+                    for mitigation in (0.0, 0.5, 1.0):
+                        out = masking.apply_mask(image, 'monochrome', pattern,
+                                                 mask_mitigation=mitigation,
+                                                 mask_smoothness=smoothness)
+                        self.assertEqual(out.shape, image.shape)
+                        self.assertTrue(np.all(np.isfinite(out)))
+                        self.assertTrue(np.all((out >= -1e-6) & (out <= 1.0 + 1e-6)))
+                        if smoothness == 1.0:
+                            np.testing.assert_array_equal(out, image)
+                        elif mitigation == 0.0:
+                            np.testing.assert_allclose(out, image * mask, atol=1e-6)
+                        elif mitigation == 1.0:
+                            np.testing.assert_allclose(out.mean(axis=1), image[:, 0], atol=3e-5)
+
+            # Per-channel spatial contrast decreases monotonically with smoothness.
+            image = np.full((2, 1440, 3), [0.1, 0.3, 0.8], dtype=np.float32)
+            for mitigation in (0.0, 0.5, 1.0):
+                prev_std = np.full((2, 3), float('inf'))
+                for smoothness in (0.0, 0.25, 0.5, 0.75, 1.0):
                     out = masking.apply_mask(image, 'monochrome', pattern,
-                                             mask_mitigation=mitigation)
-                    self.assertEqual(out.shape, image.shape)
-                    self.assertTrue(np.all(np.isfinite(out)))
-                    self.assertTrue(np.all((out >= -1e-6) & (out <= 1.0 + 1e-6)))
-                    if mitigation == 0.0:
-                        np.testing.assert_allclose(out, image * mask, atol=1e-6)
-                    elif mitigation == 1.0:
-                        np.testing.assert_allclose(out.mean(axis=1), image[:, 0], atol=3e-5)
+                                             mask_mitigation=mitigation,
+                                             mask_smoothness=smoothness)
+                    cur_std = out.std(axis=1, dtype=np.float64)
+                    self.assertTrue(np.all(cur_std <= prev_std + 1e-6))
+                    prev_std = cur_std
 
-    def test_dynamic_dispatch_and_unaffected_static_masks(self):
+    def test_dynamic_dispatch_and_unaffected_subpixel(self):
         image = self.img[:, :144]
         for mode in ('dynamic', 'bandlimit', 'dynamic2', 'monochrome'):
             for smoothness in (0.0, 0.5, 1.0):
                 out = masking.apply_mask(image, mode, mask_triads=24, mask_smoothness=smoothness)
                 self.assertEqual(out.shape, image.shape)
                 self.assertTrue(np.all(np.isfinite(out)))
-        for mode in ('subpixel', 'monochrome'):
-            for pattern in range(4):
-                baseline = masking.apply_mask(image, mode, pattern)
-                for smoothness in (0.5, 1.0):
-                    np.testing.assert_array_equal(
-                        masking.apply_mask(image, mode, pattern, mask_triads=24,
-                                           mask_smoothness=smoothness), baseline)
+        for pattern in range(4):
+            baseline = masking.apply_mask(image, 'subpixel', pattern)
+            for smoothness in (0.5, 1.0):
+                np.testing.assert_array_equal(
+                    masking.apply_mask(image, 'subpixel', pattern, mask_triads=24,
+                                       mask_smoothness=smoothness), baseline)
 
     def test_coverage_mask(self):
         out = masking.apply_mask(self.img, 'coverage', 1, 'slot', 550.0, 1.0)

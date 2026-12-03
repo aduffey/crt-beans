@@ -245,16 +245,19 @@ vec3 apply_dynamic2_mask(
 
 // Static 2-5 pixel repeats: WB, WWB, WWBB, WWWBB, independent of subpixels.
 // Split each repeat evenly, assigning an odd repeat's extra pixel to white.
-vec4 monochrome_mask(vec2 coord, vec4 output_size, float pixels_per_repeat) {
+// Smoothness sets the dark pixels' linear-light value from 0 (black) to 1 (white).
+vec4 monochrome_mask(vec2 coord, vec4 output_size, float pixels_per_repeat, float smoothness) {
     int period = int(round(pixels_per_repeat));
     if (period < 2) {
         return vec4(1.0);
     }
     int white_pixels = (period + 1) / 2;
+    float dark_pixels = float(period - white_pixels);
     // Sample pixel centers so floating-point mod cannot misclassify wrap edges.
     float x = floor(coord.x * output_size.x) + 0.5;
-    float value = mod(x, float(period)) < float(white_pixels) ? 1.0 : 0.0;
-    return vec4(vec3(value), float(period) / float(white_pixels));
+    float value = mod(x, float(period)) < float(white_pixels) ? 1.0 : smoothness;
+    float coverage = float(period) / (float(white_pixels) + dark_pixels * smoothness);
+    return vec4(vec3(value), coverage);
 }
 
 // Blend the mask with the current pixel value and return the result.

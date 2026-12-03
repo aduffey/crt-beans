@@ -60,8 +60,9 @@ Ranges from 0.0 (default) to 1.0:
 
 - **Dynamic:** scales the raised-cosine filter kernel width by `1 + smoothness`, from the original width at 0.0 to twice that width at 1.0.
 - **Dynamic2:** applies a DC-preserving Gaussian low-pass filter to the harmonic amplitudes around each channel's mean (`(1 - smoothness)` for the first harmonic and `(1 - smoothness)^4` for the second), softening phosphor edges first and reducing mask contrast monotonically to flat at `1.0` without changing overall brightness.
+- **Monochrome:** sets the dark pixels' linear-light value, from full black at `0.0` to full white at `1.0`, while the white pixels stay white. At `1.0` the mask has no effect, regardless of brightness boost.
 
-Smoothness has no effect on the static masks (subpixel and monochrome) or when masking is disabled. The Python reference exposes the same control as `--mask-smoothness` with `--mask-type dynamic` (also called `bandlimit`) or `dynamic2`.
+Smoothness has no effect on the subpixel mask or when masking is disabled. The Python reference exposes the same control as `--mask-smoothness` with `--mask-type dynamic` (also called `bandlimit`), `dynamic2`, or `monochrome`.
 
 ### Dynamic mask triads
 
