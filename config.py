@@ -30,10 +30,10 @@ class SimulationConfig:
 
     # For masks
     enable_masking: bool = True
-    mask_type: str = 'bandlimit'  # 'dynamic'/'bandlimit', 'dynamic2', 'monochrome', 'subpixel', 'coverage', 'additive', 'additive2', 'tiled', 'none'
+    mask_type: str = 'rgb'  # 'rgb', 'dynamic'/'dynamic2', 'bandlimit', 'monochrome', 'subpixel', 'coverage', 'additive', 'additive2', 'tiled', 'none'
     mask_smoothness: float = 0.0
-    # Shared static mask size for subpixel and monochrome; keep the legacy name.
-    subpixel_mask_pattern: int = 1  # 0=2 pixels, 1=3 pixels, 2=4 pixels, 3=5 pixels
+    # Shared static mask size for rgb, subpixel, and monochrome; keep the legacy name.
+    subpixel_mask_pattern: int = -1  # -1=auto, 0=2 pixels, 1=3 pixels, 2=4 pixels, 3=5 pixels, 4=6 pixels
     tiled_mask_type: str = 'slot'  # 'slot' or 'aperture'
     mask_triads: float = 550.0
     mask_amount: float = 1.0

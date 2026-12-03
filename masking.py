@@ -58,23 +58,36 @@ def blend_mask_taichi(
     return result
 
 
-def generate_subpixel_mask(shape: tuple[int, ...], mask_pattern: int) -> tuple[np.ndarray, float]:
-    if mask_pattern == 0:
-        mask_tile = np.array([[1, 0, 1], [0, 1, 0]])  # <=1080p
-        mask_coverage = 2.0
-    elif mask_pattern == 1:
-        mask_tile = np.array([[0, 0, 1], [0, 1, 0], [1, 0, 0]])  # 1080p/1440p
-        mask_coverage = 3.0
-    elif mask_pattern == 2:
-        mask_tile = np.array([[1, 0, 0], [1, 1, 0], [0, 1, 1], [0, 0, 1]])  # 1440p/4k
-        mask_coverage = 2.0
-    elif mask_pattern == 3:
-        mask_tile = np.array([[1, 0, 0], [1, 0, 1], [0, 0, 1], [0, 1, 0], [0, 1, 0]])  # 4k, lower TVL
-        mask_coverage = 15.0 / 6.0
+AUTO_MASK_TARGET_TRIADS = 490.0
+
+
+def resolve_auto_mask_width(out_width: int) -> int:
+    """Target ~490 triads across the output width, matching mask.inc."""
+    return int(np.floor(out_width / AUTO_MASK_TARGET_TRIADS + 0.5))
+
+
+def generate_subpixel_mask(shape: tuple[int, ...], mask_pattern: int = -1) -> tuple[np.ndarray, float]:
+    out_height, out_width = shape[:2]
+    if mask_pattern == -1:
+        period = min(max(resolve_auto_mask_width(out_width), 2), 5)
+    elif mask_pattern in (0, 1, 2, 3, 4):
+        period = min(mask_pattern + 2, 5)
     else:
         raise AssertionError('Unhandled mask pattern')
+
+    if period == 2:
+        mask_tile = np.array([[1, 0, 1], [0, 1, 0]])  # <=1080p
+        mask_coverage = 2.0
+    elif period == 3:
+        mask_tile = np.array([[0, 0, 1], [0, 1, 0], [1, 0, 0]])  # 1080p/1440p
+        mask_coverage = 3.0
+    elif period == 4:
+        mask_tile = np.array([[1, 0, 0], [1, 1, 0], [0, 1, 1], [0, 0, 1]])  # 1440p/4k
+        mask_coverage = 2.0
+    else:  # period == 5
+        mask_tile = np.array([[1, 0, 0], [1, 0, 1], [0, 0, 1], [0, 1, 0], [0, 1, 0]])  # 4k, lower TVL
+        mask_coverage = 15.0 / 6.0
     # TODO ? For BGR subpixel arrangement, just transpose red and blue.
-    out_height, out_width = shape[:2]
     mask = np.broadcast_to(mask_tile[np.arange(out_width) % mask_tile.shape[0]], (out_height, out_width, 3))
     return mask.astype(np.float32), float(mask_coverage)
 
@@ -176,14 +189,85 @@ def bandlimit_mask_taichi2(vTexCoord: tm.vec2, OutputSize: tm.vec4, mask_triads:
     return tm.clamp(mask, 0.0, 1.0)
 
 
-def apply_dynamic2_mask(
+def apply_rgb_mask(
+    pixel_value: np.ndarray,
+    mask_pattern: int = -1,
+    smoothness: float = 0.0,
+    mitigation: float = 1.0,
+) -> np.ndarray:
+    """Pixel-locked harmonic RGB aperture grille parameterized by integer
+    pixels per triad, matching apply_rgb_mask in slang-shaders/shaders/mask.inc.
+
+    mask_pattern: -1=auto (targeting ~490 triads, off when < 3), 0=2px (off),
+    1=3px, 2=4px, 3=5px, 4=6px.
+    """
+    img = np.asarray(pixel_value, dtype=np.float32)
+    out_width = img.shape[1]
+    if mask_pattern == -1:
+        p_int = resolve_auto_mask_width(out_width)
+    elif mask_pattern in (0, 1, 2, 3, 4):
+        p_int = mask_pattern + 2
+    else:
+        raise AssertionError('Unhandled mask pattern')
+
+    if p_int < 3:
+        return img.copy()
+
+    # Bit-exact float remainder matching the Slang shader.
+    p = np.float32(p_int)
+    inv_p = np.float32(1.0) / p
+    px = np.arange(out_width, dtype=np.float32) + np.float32(0.5)
+    k = np.floor(px) - p * np.floor(px * inv_p)
+
+    # Center Green on an integer pixel with left-to-right RGB order.
+    phase = np.float32(2.0 * np.pi) * (k - np.floor(np.float32(0.5) * p)) * inv_p
+    cs, sn = np.cos(phase), np.sin(phase)
+    c1 = np.stack((
+        np.float32(-0.5) * cs - np.float32(0.86602540378) * sn,
+        cs,
+        np.float32(-0.5) * cs + np.float32(0.86602540378) * sn,
+    ), axis=-1).astype(np.float32)
+
+    mit_f = np.float32(mitigation)
+    u = np.float32(1.0 - smoothness)
+
+    if p_int == 3:
+        dc0_f = np.float32(1.0 / 3.0)
+        v = img * (dc0_f * (np.float32(1.0) - mit_f) + mit_f)
+        a1 = np.maximum(
+            np.minimum(np.float32(2.0) * v, np.float32(1.0) - v),
+            np.float32(0.0),
+        )
+        return (v + (a1 * u) * c1).astype(np.float32)
+
+    c2 = (np.float32(2.0) * c1 * c1 - np.float32(1.0)).astype(np.float32)
+    dc0_f = np.float32(0.375)
+    v = img * (dc0_f * (np.float32(1.0) - mit_f) + mit_f)
+    v_scaled = v / dc0_f
+    a1 = np.maximum(
+        np.minimum(
+            np.float32(0.5) * np.minimum(v_scaled, np.float32(1.0)),
+            np.float32(1.0) - v,
+        ),
+        np.float32(0.0),
+    )
+    a2 = np.maximum(
+        np.minimum(np.float32(0.125) * v_scaled, np.float32(0.5) - v),
+        np.float32(0.0),
+    )
+    u2 = u * u
+    out = v + (a1 * u) * c1 + (a2 * (u2 * u2)) * c2
+    return out.astype(np.float32)
+
+
+def apply_dynamic_mask(
     pixel_value: np.ndarray,
     mask_triads: float,
     smoothness: float = 0.0,
     mitigation: float = 1.0,
 ) -> np.ndarray:
-    """Shader dynamic2: harmonic aperture grille with per-channel harmonic bloom
-    blending and DC-preserving Gaussian smoothness, matching apply_dynamic2_mask
+    """Shader dynamic: harmonic aperture grille with per-channel harmonic bloom
+    blending and DC-preserving Gaussian smoothness, matching apply_dynamic_mask
     in slang-shaders/shaders/mask.inc.
     """
     out_width = pixel_value.shape[1]
@@ -236,12 +320,18 @@ def apply_dynamic2_mask(
     return out.astype(np.float32)
 
 
-def generate_monochrome_mask(shape: tuple[int, ...], mask_pattern: int = 1) -> tuple[np.ndarray, float]:
-    """Static monochrome grille: WB, WWB, WWBB, or WWWBB."""
-    if mask_pattern not in (0, 1, 2, 3):
-        raise AssertionError('Unhandled mask pattern')
+apply_dynamic2_mask = apply_dynamic_mask
+
+
+def generate_monochrome_mask(shape: tuple[int, ...], mask_pattern: int = -1) -> tuple[np.ndarray, float]:
+    """Static monochrome grille: WB, WWB, WWBB, WWWBB, WWWBBB, etc."""
     out_height, out_width = shape[:2]
-    period = mask_pattern + 2
+    if mask_pattern == -1:
+        period = max(resolve_auto_mask_width(out_width), 2)
+    elif mask_pattern in (0, 1, 2, 3, 4):
+        period = mask_pattern + 2
+    else:
+        raise AssertionError('Unhandled mask pattern')
     white_pixels = (period + 1) // 2
     row = (np.arange(out_width) % period < white_pixels)
     mask = np.broadcast_to(row[None, :, None], (out_height, out_width, 3))
@@ -418,7 +508,7 @@ def lanczos3_taichi(vTexCoord: tm.vec2, Source: ti.template(), SourceSize: tm.ve
 def apply_mask(
     img: np.ndarray,
     mask_type: str,
-    mask_pattern: int = 1,
+    mask_pattern: int = -1,
     tiled_mask_type: str = 'slot',
     mask_triads: float = 550.0,
     mask_amount: float = 1.0,
@@ -434,10 +524,12 @@ def apply_mask(
 
     if mask_type == 'subpixel':
         mask, coverage = generate_subpixel_mask(shape, mask_pattern)
-    elif mask_type in ('bandlimit', 'dynamic'):
+    elif mask_type == 'rgb':
+        return apply_rgb_mask(img, mask_pattern, mask_smoothness, mitigation)
+    elif mask_type in ('dynamic', 'dynamic2'):
+        return apply_dynamic_mask(img, mask_triads, mask_smoothness, mitigation)
+    elif mask_type == 'bandlimit':
         mask, coverage = generate_bandlimit_mask(shape, mask_triads, mask_smoothness)
-    elif mask_type == 'dynamic2':
-        return apply_dynamic2_mask(img, mask_triads, mask_smoothness, mitigation)
     elif mask_type == 'monochrome':
         mask, coverage = generate_monochrome_mask(shape, mask_pattern)
     elif mask_type == 'coverage':
@@ -450,7 +542,7 @@ def apply_mask(
         mask, coverage = generate_tiled_mask(shape, tiled_mask_type, mask_triads)
     else:
         raise ValueError(
-            f"Unknown mask type: {mask_type}. Supported types: 'subpixel', 'bandlimit'/'dynamic', 'dynamic2', 'monochrome', 'coverage', 'additive', 'additive2', 'tiled', 'none'."
+            f"Unknown mask type: {mask_type}. Supported types: 'rgb', 'dynamic'/'dynamic2', 'bandlimit', 'subpixel', 'monochrome', 'coverage', 'additive', 'additive2', 'tiled', 'none'."
         )
 
     return blend_mask(mask, img, coverage, mitigation)

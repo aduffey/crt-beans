@@ -25,7 +25,8 @@ class TestSimulationConfig(unittest.TestCase):
         self.assertTrue(cfg.enable_masking)
         self.assertTrue(cfg.enable_diffusion)
         self.assertEqual(cfg.scanline_method, DEFAULT_CONFIG.scanline_method)
-        self.assertEqual(cfg.mask_type, 'bandlimit')
+        self.assertEqual(cfg.mask_type, 'rgb')
+        self.assertEqual(cfg.subpixel_mask_pattern, -1)
         self.assertEqual(cfg.mask_smoothness, 0.0)
         self.assertEqual(cfg.diffusion_type, 'gaussian')
         self.assertEqual(cfg.output_resolution, (2160, 2880))
@@ -758,10 +759,23 @@ class TestMaskTypes(unittest.TestCase):
         self.img = np.full((120, 160, 3), 0.5, dtype=np.float32)
 
     def test_subpixel_mask(self):
-        for pattern in [0, 1, 2, 3]:
+        for pattern in (-1, 0, 1, 2, 3, 4):
             out = masking.apply_mask(self.img, 'subpixel', pattern, 'slot', 550.0, 1.0)
             self.assertEqual(out.shape, self.img.shape)
             self.assertTrue(np.all(np.isfinite(out)))
+
+        # Explicit 6px (pattern=4) clamps to 5px (pattern=3).
+        m5, cov5 = masking.generate_subpixel_mask((2, 120), 3)
+        m6, cov6 = masking.generate_subpixel_mask((2, 120), 4)
+        np.testing.assert_array_equal(m6, m5)
+        self.assertEqual(cov6, cov5)
+
+        # Auto width (-1) targets ~490 triads clamped to [2, 5].
+        for width, expected_pattern in ((960, 0), (1067, 0), (1440, 1), (1920, 2), (2880, 3)):
+            auto_m, auto_cov = masking.generate_subpixel_mask((2, width), -1)
+            exp_m, exp_cov = masking.generate_subpixel_mask((2, width), expected_pattern)
+            np.testing.assert_array_equal(auto_m, exp_m)
+            self.assertEqual(auto_cov, exp_cov)
 
     def test_bandlimit_mask(self):
         out = masking.apply_mask(self.img, 'bandlimit', 1, 'slot', 550.0, 1.0)
@@ -938,8 +952,119 @@ class TestMaskTypes(unittest.TestCase):
         out_over = masking.apply_dynamic2_mask(overshoot, 180, smoothness=0.0, mitigation=1.0)
         np.testing.assert_allclose(out_over, overshoot, atol=1e-6)
 
+    def test_rgb_mask_auto_bloom_and_smoothness(self):
+        # Case 1: Explicit 2px (pattern=0) and low-width auto (< 1225px) disable the mask
+        for width in (960, 1067, 1080, 1224):
+            img = np.full((2, width, 3), [0.2, 0.5, 0.9], dtype=np.float32)
+            for mit in (0.0, 0.5, 1.0):
+                out_auto = masking.apply_rgb_mask(img, mask_pattern=-1, smoothness=0.0, mitigation=mit)
+                self.assertEqual(out_auto.dtype, np.float32)
+                np.testing.assert_array_equal(out_auto, img)
+        img_1440 = np.full((2, 1440, 3), [0.2, 0.5, 0.9], dtype=np.float32)
+        for mit in (0.0, 1.0):
+            out_p2 = masking.apply_rgb_mask(img_1440, mask_pattern=0, smoothness=0.0, mitigation=mit)
+            np.testing.assert_array_equal(out_p2, img_1440)
+
+        # Case 2: Auto mode (-1) resolves expected integer widths across standard resolutions
+        for width, expected_pattern in ((1225, 1), (1234, 1), (1440, 1), (1920, 2), (2160, 2), (2560, 3), (2880, 4)):
+            img = np.full((1, width, 3), [0.25, 0.45, 0.75], dtype=np.float32)
+            out_auto = masking.apply_rgb_mask(img, mask_pattern=-1, smoothness=0.1, mitigation=1.0)
+            out_exp = masking.apply_rgb_mask(img, mask_pattern=expected_pattern, smoothness=0.1, mitigation=1.0)
+            np.testing.assert_array_equal(out_auto, out_exp)
+
+        # 5K 4:3 / 4K 16:9 (3840px) auto selects p = 8 (480 triads) beyond manual slider max
+        ones_5k = np.ones((1, 3840, 3), dtype=np.float32)
+        out_5k = masking.apply_rgb_mask(ones_5k, mask_pattern=-1, smoothness=0.0, mitigation=0.0)
+        np.testing.assert_allclose(out_5k[0, :8], out_5k[0, 8:16], atol=1e-6)
+        np.testing.assert_allclose(out_5k.mean(axis=1, dtype=np.float64), 0.375, atol=1e-6)
+        self.assertAlmostEqual(float(out_5k[0, 4, 1]), 1.0, places=6)
+
+        # Case 3: Exact p = 3 (pattern=1) gives pure zero-crosstalk RGB and optimal linear blending
+        ones_1440 = np.ones((2, 1440, 3), dtype=np.float32)
+        p3_raw = masking.apply_rgb_mask(ones_1440, mask_pattern=1, smoothness=0.0, mitigation=0.0)
+        np.testing.assert_allclose(p3_raw[0, :3], np.eye(3, dtype=np.float32), atol=1e-6)
+        np.testing.assert_allclose(p3_raw.mean(axis=1, dtype=np.float64), 1.0 / 3.0, atol=1e-6)
+
+        # Strict linear scaling at mitigation=0.0 and exact optimal blend at mitigation=1.0
+        for val in (0.20, 0.50, 0.80):
+            img = np.full((1, 1440, 3), val, dtype=np.float32)
+            out_nomit = masking.apply_rgb_mask(img, mask_pattern=1, smoothness=0.0, mitigation=0.0)
+            np.testing.assert_allclose(out_nomit, val * p3_raw[:1], atol=1e-6)
+            out_mit = masking.apply_rgb_mask(img, mask_pattern=1, smoothness=0.0, mitigation=1.0)
+            expected = masking.blend_mask(p3_raw[:1], img, 3.0, mitigation=1.0)
+            np.testing.assert_allclose(out_mit, expected, atol=1e-6)
+
+        # Case 4: p = 4, 5, 6 (patterns 2, 3, 4) — exact period, G-centering, R/B symmetry,
+        # exact spatial mean, strict [0, 1] bounds, and monotonic smoothness
+        for pattern in (1, 2, 3, 4):
+            p = pattern + 2
+            dc0 = (1.0 / 3.0) if p == 3 else 0.375
+            width = p * 240  # exact multiple of p
+            ones = np.ones((1, width, 3), dtype=np.float32)
+            raw = masking.apply_rgb_mask(ones, mask_pattern=pattern, smoothness=0.0, mitigation=0.0)
+
+            # Exact periodicity and integer-centered Green peak with R/B mirror symmetry
+            np.testing.assert_allclose(raw[0, :p], raw[0, p:2 * p], atol=1e-6)
+            g_center = p // 2
+            self.assertAlmostEqual(float(raw[0, g_center, 1]), 1.0, places=6)
+            for d in range(1, g_center + 1):
+                np.testing.assert_allclose(
+                    raw[0, (g_center - d) % p, 0],
+                    raw[0, (g_center + d) % p, 2],
+                    atol=1e-6,
+                )
+            if p == 6:
+                np.testing.assert_allclose(raw[0, :6].max(axis=0), 1.0, atol=1e-6)
+                np.testing.assert_allclose(raw[0, :6].min(axis=0), 0.0, atol=1e-6)
+
+            for mit in (0.0, 0.5, 1.0):
+                for val in (0.20, 0.375, 0.45, 0.50, 0.75):
+                    img = np.full((1, width, 3), val, dtype=np.float32)
+                    expected_mean = val * (dc0 * (1.0 - mit) + mit)
+                    prev_std = float('inf')
+                    for smoothness in (0.0, 0.25, 0.5, 0.75, 1.0):
+                        with self.subTest(p=p, mit=mit, val=val, smoothness=smoothness):
+                            out = masking.apply_rgb_mask(img, pattern, smoothness, mit)
+                            self.assertTrue(np.all(np.isfinite(out)))
+                            self.assertTrue(np.all((out >= -1e-6) & (out <= 1.0 + 1e-6)))
+                            np.testing.assert_allclose(
+                                out.mean(axis=1, dtype=np.float64), expected_mean, atol=1e-6
+                            )
+                            cur_std = float(out.std())
+                            self.assertLessEqual(cur_std, prev_std + 1e-7)
+                            prev_std = cur_std
+                            if smoothness == 1.0:
+                                np.testing.assert_allclose(out, expected_mean, atol=1e-6)
+
+        # Case 5: Per-channel harmonic bloom at p = 6 keeps troughs at 0.0 up to v = 0.50
+        rgb_bloom = np.full((1, 2880, 3), [0.25, 0.50, 0.75], dtype=np.float32)
+        out_bloom = masking.apply_rgb_mask(rgb_bloom, mask_pattern=4, smoothness=0.0, mitigation=1.0)
+        np.testing.assert_allclose(out_bloom.mean(axis=1, dtype=np.float64), rgb_bloom[:, 0], atol=1e-6)
+        self.assertLess(float(out_bloom[0, :, 0].min()), 1e-5)
+        self.assertLess(float(out_bloom[0, :, 1].min()), 1e-5)
+        self.assertGreater(float(out_bloom[0, :, 1].max()), 1.0 - 1e-5)
+        self.assertAlmostEqual(float(out_bloom[0, :, 2].min()), 0.5, places=5)
+        self.assertGreater(float(out_bloom[0, :, 2].max()), 1.0 - 1e-5)
+
+        # Case 6: Bit-exact float remainder matches integer modulo across wide viewports
+        for width in (1440, 1920, 2880, 3840, 7680):
+            coord = (np.arange(width, dtype=np.float32) + np.float32(0.5)) / np.float32(width)
+            px = coord * np.float32(width)
+            for p_int in (3, 4, 5, 6, 8, 12):
+                p_f = np.float32(p_int)
+                inv_p = np.float32(1.0) / p_f
+                k = np.floor(px) - p_f * np.floor(px * inv_p)
+                expected_k = (np.arange(width, dtype=np.int64) % p_int).astype(np.float32)
+                np.testing.assert_array_equal(k, expected_k)
+
+        # Case 7: Out-of-range fp16 overshoot does not invert mask phase
+        for pattern in (1, 2, 4):
+            overshoot = np.full((1, 1440, 3), [-0.01, 1.01, 1.2], dtype=np.float32)
+            out_over = masking.apply_rgb_mask(overshoot, mask_pattern=pattern, smoothness=0.0, mitigation=1.0)
+            np.testing.assert_allclose(out_over, overshoot, atol=1e-6)
+
     def test_monochrome_sizes_and_brightness(self):
-        tiles = ([1, 0], [1, 1, 0], [1, 1, 0, 0], [1, 1, 1, 0, 0])
+        tiles = ([1, 0], [1, 1, 0], [1, 1, 0, 0], [1, 1, 1, 0, 0], [1, 1, 1, 0, 0, 0])
         for pattern, tile in enumerate(tiles):
             with self.subTest(pattern=pattern):
                 # Include a partial repeat and the intended 1440-pixel viewport.
@@ -967,15 +1092,36 @@ class TestMaskTypes(unittest.TestCase):
                     elif mitigation == 1.0:
                         np.testing.assert_allclose(out.mean(axis=1), image[:, 0], atol=3e-5)
 
+        # Auto width (-1) targets ~490 repeats clamped to >= 2.
+        for width, expected_pattern in ((640, 0), (960, 0), (1440, 1), (1920, 2), (2880, 4)):
+            auto_m, auto_cov = masking.generate_monochrome_mask((2, width), -1)
+            exp_m, exp_cov = masking.generate_monochrome_mask((2, width), expected_pattern)
+            np.testing.assert_array_equal(auto_m, exp_m)
+            self.assertEqual(auto_cov, exp_cov)
+
     def test_dynamic_dispatch_and_unaffected_static_masks(self):
         image = self.img[:, :144]
-        for mode in ('dynamic', 'bandlimit', 'dynamic2', 'monochrome'):
+        for mode in ('rgb', 'dynamic', 'dynamic2', 'bandlimit', 'monochrome'):
             for smoothness in (0.0, 0.5, 1.0):
-                out = masking.apply_mask(image, mode, mask_triads=24, mask_smoothness=smoothness)
+                out = masking.apply_mask(image, mode, mask_pattern=1, mask_triads=24, mask_smoothness=smoothness)
                 self.assertEqual(out.shape, image.shape)
                 self.assertTrue(np.all(np.isfinite(out)))
+
+        # dynamic and dynamic2 dispatch to the same harmonic implementation.
+        np.testing.assert_array_equal(
+            masking.apply_mask(image, 'dynamic', mask_triads=24, mask_smoothness=0.25),
+            masking.apply_mask(image, 'dynamic2', mask_triads=24, mask_smoothness=0.25),
+        )
+
+        # rgb uses smoothness and ignores mask_triads.
+        rgb_base = masking.apply_mask(image, 'rgb', mask_pattern=1, mask_triads=24, mask_smoothness=0.0)
+        rgb_other_triads = masking.apply_mask(image, 'rgb', mask_pattern=1, mask_triads=600, mask_smoothness=0.0)
+        rgb_smooth = masking.apply_mask(image, 'rgb', mask_pattern=1, mask_triads=24, mask_smoothness=0.5)
+        np.testing.assert_array_equal(rgb_base, rgb_other_triads)
+        self.assertGreater(float(np.abs(rgb_base - rgb_smooth).max()), 0.05)
+
         for mode in ('subpixel', 'monochrome'):
-            for pattern in range(4):
+            for pattern in (-1, 0, 1, 2, 3, 4):
                 baseline = masking.apply_mask(image, mode, pattern)
                 for smoothness in (0.5, 1.0):
                     np.testing.assert_array_equal(
@@ -1183,7 +1329,8 @@ class TestCLIParser(unittest.TestCase):
         self.assertEqual(args.ntsc_frame_count, 0)
         self.assertTrue(args.masking)
         self.assertTrue(args.diffusion)
-        self.assertEqual(args.mask_type, 'bandlimit')
+        self.assertEqual(args.mask_type, 'rgb')
+        self.assertEqual(args.subpixel_mask_pattern, -1)
         self.assertEqual(args.diffusion_type, 'gaussian')
         self.assertEqual(args.interlacing_type, 'weave')
         self.assertTrue(args.odd_field_first)
@@ -1206,6 +1353,8 @@ class TestCLIParser(unittest.TestCase):
             '--interlacing-type', 'bob',
             '--no-odd-field-first',
             '--no-masking',
+            '--mask-type', 'dynamic',
+            '--mask-pattern', '4',
             '--no-diffusion',
             '--output-resolution', '720', '960',
             '--output-gamma', '2.4',
@@ -1223,6 +1372,8 @@ class TestCLIParser(unittest.TestCase):
         self.assertEqual(args.interlacing_type, 'bob')
         self.assertFalse(args.odd_field_first)
         self.assertFalse(args.masking)
+        self.assertEqual(args.mask_type, 'dynamic')
+        self.assertEqual(args.subpixel_mask_pattern, 4)
         self.assertFalse(args.diffusion)
         self.assertEqual(args.output_resolution, [720, 960])
         self.assertEqual(args.output_gamma, '2.4')

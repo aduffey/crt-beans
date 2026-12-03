@@ -4,7 +4,9 @@
 #define PI 3.141592653589793
 #endif
 
-// This functions generates a static, subpixel-aware mask.
+const float AUTO_MASK_TARGET_TRIADS = 490.0;
+
+// This function generates a static, subpixel-aware mask.
 //
 // Note this approach limits phosphor triad counts to integer divisors of the
 // screen width in pixels.
@@ -17,19 +19,25 @@
 //         0.0: RGB
 //         1.0: BGR
 //     pixels_per_triad: The number of monitor pixels used to simulate one
-//         phosphor triad. 2.0, 3.0, 4.0, and 5.0 are currently supported.
-//         Anything else will result in a mask of all 1's (i.e. no mask).
+//         phosphor triad. 1.0 selects an automatic width targeting ~490 triads
+//         (clamped to 2..5). 2.0, 3.0, 4.0, and 5.0 are supported explicitly;
+//         values above 5.0 clamp to 5.0, and values below 0.5 disable the mask.
 //
 // Returns:
 //     A vec4 with the rgb components containing the rgb values to apply the
 //     mask on the current pixel, and the a component containing the mask
 //     coverage (the inverse of the proportion of active subpixels).
 vec4 subpixel_aperture_grille(vec2 coord, vec4 output_size, float subpixel_pattern, float pixels_per_triad) {
+    if (pixels_per_triad < 0.5) {
+        return vec4(1.0);
+    }
     // We need the coordinate in viewport pixels.
     float x = coord.x * output_size.x;
     vec3 mask = vec3(1.0);
     float mask_coverage = 1.0;
-    int triad_pixels = int(round(pixels_per_triad));
+    int triad_pixels = (pixels_per_triad < 1.5)
+        ? clamp(int(floor(output_size.x / AUTO_MASK_TARGET_TRIADS + 0.5)), 2, 5)
+        : clamp(int(round(pixels_per_triad)), 2, 5);
     if (subpixel_pattern < 0.5) { // RGB subpixels
         if (triad_pixels == 2) { // <=1080p
             vec3[2] mask_tile = {
@@ -107,102 +115,80 @@ vec4 subpixel_aperture_grille(vec2 coord, vec4 output_size, float subpixel_patte
     return vec4(mask, mask_coverage);
 }
 
-// This function generates an aperture grille mask for the current coordinates.
+// Pixel-locked harmonic RGB aperture grille parameterized directly by integer
+// pixels per triad. Independent of monitor subpixel layout and orientation.
 //
-// It works by scaling and low pass filtering a simple RGB aperture grille and
-// sampling at the output pixel center. The low pass kernel is a raised cosine:
+// pixels_per_triad:
+//     < 0.5: disabled
+//     1.0: auto mode targeting ~490 triads across the screen width (disabled
+//         when the rounded width is < 3 pixels, i.e. width < 1225 pixels)
+//     2.0: disabled (3-way RGB separation requires at least 3 pixels)
+//     >= 3.0: exact integer pixels per triad
 //
-//     (0.5 + 0.5 * cos(pi * x / radius)) / radius
-//
-// The output is the convolution of the mask and the low pass kernel, if the
-// mask is considered to be a piecewise-constant function of R, G, and B.
-// Equivalently, the mask could be considered to be a series of dirac delta
-// functions and the result is the convolution of the mask, a box function (to
-// give the mask width), and the low pass kernel.
-//
-// For a more in-depth description of a similar thing, see:
-//
-//     https://themaister.net/blog/2018/08/25/pseudo-bandlimited-pixel-art-filtering-in-3d-a-mathematical-derivation/
-//
-// Parameters:
-//     coord: The current uv coordinates on the screen
-//     output_size: <x_size, y_size, 1 / x_size, 1 / y_size>
-//         (equivalent to the Retroarch-provided OutputSize uniform)
-//     mask_triads: The number of phosphor triads to generate across the screen
-//     smoothness: Scales the kernel width from 1x (0) to 2x (1).
-//
-// Returns:
-//     A vec4 with the rgb components containing the rgb values to apply the
-//     mask on the current pixel, and the a component containing the mask
-//     coverage (the inverse of the integral of the mask). In this case, the
-//     mask coverage is always 3.0.
-vec4 dynamic_aperture_grille(vec2 coord, vec4 output_size, float mask_triads, float smoothness) {
-    // Loops are unrolled and common terms collapsed for performance.
-    const vec3[3] phosphors = {
-        vec3(1.0, 0.0, 0.0),
-        vec3(0.0, 1.0, 0.0),
-        vec3(0.0, 0.0, 1.0)
-    };
-    // All units are in terms of phosphors (i.e. 1 == phosphor width).
-    // Set the kernel radius to one to two output pixels.
-    float kernel_radius = 3.0 * mask_triads * output_size.z * (1.0 + smoothness);
-    float x = 3.0 * mask_triads * coord.x;
-    vec3 mask = vec3(0.0);
-    if (kernel_radius < 0.5) {
-        float x1 = clamp((x - round(x)) / kernel_radius, -1.0, 1.0);
-        // mod(x, 3.0) isn't exact in floating point, so we'll add a small
-        // value. This might not make a noticeable difference.
-        vec3 p0 = phosphors[int(mod(round(x) - 1.0, 3.0) + 1e-3)];
-        vec3 p1 = p0.brg;
-        mask = p0 + p1 + (p1 - p0) * (x1 + sin(PI * x1) / PI);
-        mask *= 0.5;
+// Uses exact zero-crosstalk RGB (dc0 = 1/3) at p = 3, and full 1st + 2nd
+// harmonics (dc0 = 3/8) with per-channel blooming (shedding 2nd harmonic
+// before 1st) for p >= 4, plus DC-preserving Gaussian smoothness.
+vec3 apply_rgb_mask(
+    vec3 pixel_value,
+    vec2 coord,
+    vec4 output_size,
+    float pixels_per_triad,
+    float smoothness,
+    float mitigation
+) {
+    if (pixels_per_triad < 0.5) {
+        return pixel_value;
     }
-    else if (kernel_radius < 1.0) {
-        float x1 = clamp((x - (floor(x) + 0.0)) / kernel_radius, -1.0, 1.0);
-        float x2 = clamp((x - (floor(x) + 1.0)) / kernel_radius, -1.0, 1.0);
-        vec3 p0 = phosphors[int(mod(floor(x) - 1.0, 3.0) + 1e-3)];
-        vec3 p1 = p0.brg;
-        vec3 p2 = p1.brg;
-        mask = p0 + p2 +
-                (p1 - p0) * (x1 + sin(PI * x1) / PI) +
-                (p2 - p1) * (x2 + sin(PI * x2) / PI);
-        mask *= 0.5;
-    }
-    else if (kernel_radius < 1.5) {
-        float x1 = clamp((x - (round(x) - 1.0)) / kernel_radius, -1.0, 1.0);
-        float x2 = clamp((x - (round(x) + 0.0)) / kernel_radius, -1.0, 1.0);
-        float x3 = clamp((x - (round(x) + 1.0)) / kernel_radius, -1.0, 1.0);
-        vec3 p0 = phosphors[int(mod(round(x) - 2.0, 3.0) + 1e-3)];
-        vec3 p1 = p0.brg;
-        vec3 p2 = p1.brg;
-        vec3 p3 = p2.brg;
-        mask = p0 + p3 +
-                (p1 - p0) * (x1 + sin(PI * x1) / PI) +
-                (p2 - p1) * (x2 + sin(PI * x2) / PI) +
-                (p3 - p2) * (x3 + sin(PI * x3) / PI);
-        mask *= 0.5;
-    } else {
-        // Wider kernels can span more than three phosphor edges. Integrate
-        // every transition inside the support of the raised cosine.
-        float start = floor(x - kernel_radius);
-        vec3 p0 = phosphors[int(mod(start, 3.0) + 1e-3)];
-        mask = p0;
-        for (float edge = start + 1.0; edge < x + kernel_radius; edge += 1.0) {
-            vec3 p1 = p0.brg;
-            float u = (x - edge) / kernel_radius;
-            mask += (p1 - p0) * (0.5 + 0.5 * (u + sin(PI * u) / PI));
-            p0 = p1;
-        }
+    float p = (pixels_per_triad < 1.5)
+        ? floor(output_size.x / AUTO_MASK_TARGET_TRIADS + 0.5)
+        : round(pixels_per_triad);
+    if (p < 2.5) {
+        return pixel_value;
     }
 
-    return vec4(mask, 3.0);
+    // Bit-exact float remainder k = floor(px) mod p. Because px sits at pixel
+    // centers (i + 0.5), px * inv_p stays at least 0.5 / p away from integer
+    // wrap boundaries.
+    float inv_p = 1.0 / p;
+    float px = coord.x * output_size.x;
+    float k = floor(px) - p * floor(px * inv_p);
+
+    // Center Green on an integer pixel for maximum luminance crispness and
+    // exact R/B mirror symmetry, keeping phase in [-PI, PI].
+    float phase = (2.0 * PI) * (k - floor(0.5 * p)) * inv_p;
+    float cs = cos(phase);
+    float sn = sin(phase);
+    // R at -p/3, G at 0, B at +p/3 (left-to-right RGB order).
+    vec3 c1 = vec3(
+        -0.5 * cs - 0.86602540378 * sn,
+        cs,
+        -0.5 * cs + 0.86602540378 * sn
+    );
+
+    float u = 1.0 - smoothness;
+    if (p < 3.5) {
+        // At exact p = 3, c1 takes only {+1, -0.5, -0.5}, giving pure
+        // zero-crosstalk RGB (dc0 = 1/3, a1 = 2/3) strictly within [0, 1].
+        vec3 v = pixel_value * mix(1.0 / 3.0, 1.0, mitigation);
+        vec3 a1 = max(min(2.0 * v, 1.0 - v), vec3(0.0));
+        return v + (a1 * u) * c1;
+    }
+
+    vec3 c2 = 2.0 * c1 * c1 - 1.0;
+    const float dc0 = 0.375;
+    vec3 v = pixel_value * mix(dc0, 1.0, mitigation);
+    vec3 v_scaled = v / dc0;
+    vec3 a1 = max(min(0.5 * min(v_scaled, vec3(1.0)), 1.0 - v), vec3(0.0));
+    vec3 a2 = max(min(0.125 * v_scaled, 0.5 - v), vec3(0.0));
+    float u2 = u * u;
+    return v + (a1 * u) * c1 + (a2 * (u2 * u2)) * c2;
 }
 
 // Harmonic aperture grille that phases in the first and second harmonics via
 // smoothstep based on pixels per triad, blends per-channel by blooming bright
 // phosphors (shedding the second harmonic before the first), and applies a
 // DC-preserving Gaussian smoothness filter.
-vec3 apply_dynamic2_mask(
+vec3 apply_dynamic_mask(
     vec3 pixel_value,
     vec2 coord,
     vec4 output_size,
@@ -219,8 +205,8 @@ vec3 apply_dynamic2_mask(
     float cap_denom = mix(t1, 1.0, mitigation);
     float cap_scale = (cap_denom > 0.0) ? (t1 / cap_denom) : 0.0;
 
-    // Align R, G, B phosphor centers at 1/6, 3/6, 5/6 of each triad to match
-    // dynamic_aperture_grille and pixel centers when p is an integer.
+    // Align R, G, B phosphor centers at 1/6, 3/6, 5/6 of each triad so peaks
+    // align with pixel centers when p is an odd multiple of 3.
     float phase = 2.0 * PI * mask_triads * coord.x - PI / 3.0;
     float cs = cos(phase);
     float sn = sin(phase);
@@ -243,10 +229,17 @@ vec3 apply_dynamic2_mask(
     return v + (a1 * u) * c1 + (a2 * (u2 * u2)) * c2;
 }
 
-// Static 2-5 pixel repeats: WB, WWB, WWBB, WWWBB, independent of subpixels.
-// Split each repeat evenly, assigning an odd repeat's extra pixel to white.
+// Static monochrome repeats (independent of subpixels): WB, WWB, WWBB, WWWBB,
+// WWWBBB, etc. Split each repeat evenly, assigning an odd repeat's extra pixel
+// to white. pixels_per_repeat == 1.0 selects an automatic width targeting ~490
+// repeats (clamped to >= 2).
 vec4 monochrome_mask(vec2 coord, vec4 output_size, float pixels_per_repeat) {
-    int period = int(round(pixels_per_repeat));
+    if (pixels_per_repeat < 0.5) {
+        return vec4(1.0);
+    }
+    int period = (pixels_per_repeat < 1.5)
+        ? max(int(floor(output_size.x / AUTO_MASK_TARGET_TRIADS + 0.5)), 2)
+        : int(round(pixels_per_repeat));
     if (period < 2) {
         return vec4(1.0);
     }

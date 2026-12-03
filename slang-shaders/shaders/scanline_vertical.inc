@@ -104,10 +104,9 @@ vec3 render_scanlines(vec2 vTexCoord, vec2 viewportCoord) {
         vec4 mask = subpixel_aperture_grille(viewportCoord, params.OutputSize, params.SubpixelPattern, params.SubpixelMaskPattern);
         value = blend_mask(mask.rgb, value, mask.a, params.MaskMitigation);
     } else if (params.MaskType == 2.0) {
-        vec4 mask = dynamic_aperture_grille(viewportCoord, params.OutputSize, params.DynamicMaskTriads, params.MaskSmoothness);
-        value = blend_mask(mask.rgb, value, mask.a, params.MaskMitigation);
+        value = apply_rgb_mask(value, viewportCoord, params.OutputSize, params.SubpixelMaskPattern, params.MaskSmoothness, params.MaskMitigation);
     } else if (params.MaskType == 3.0) {
-        value = apply_dynamic2_mask(value, viewportCoord, params.OutputSize, params.DynamicMaskTriads, params.MaskSmoothness, params.MaskMitigation);
+        value = apply_dynamic_mask(value, viewportCoord, params.OutputSize, params.DynamicMaskTriads, params.MaskSmoothness, params.MaskMitigation);
     } else if (params.MaskType == 4.0) {
         vec4 mask = monochrome_mask(viewportCoord, params.OutputSize, params.SubpixelMaskPattern);
         value = blend_mask(mask.rgb, value, mask.a, params.MaskMitigation);
