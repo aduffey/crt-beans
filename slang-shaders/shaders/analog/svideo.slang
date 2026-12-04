@@ -14,8 +14,8 @@ layout(push_constant) uniform Push {
 
 #pragma format R16G16B16A16_SFLOAT
 
-#pragma parameter LumaBandwidth "Luma bandwidth (MHz)" 4.0 0.6 6.0 0.2
-#pragma parameter ChromaBandwidth "Chroma bandwidth (MHz, each channel)" 1.0 0.6 2.0 0.1
+#pragma parameter LumaBandwidth "Luma bandwidth (MHz)" 5.6 0.6 12.0 0.2
+#pragma parameter ChromaBandwidth "Chroma bandwidth (MHz, each channel)" 0.7 0.6 2.0 0.1
 
 #pragma stage vertex
 layout(location = 0) in vec4 Position;

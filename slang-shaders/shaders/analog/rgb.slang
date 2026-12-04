@@ -13,7 +13,7 @@ layout(push_constant) uniform Push {
 
 #pragma format R16G16B16A16_SFLOAT
 
-#pragma parameter Bandwidth "Video bandwidth (MHz)" 4.0 0.6 6.0 0.2
+#pragma parameter Bandwidth "Video bandwidth (MHz)" 7.0 0.6 12.0 0.2
 
 #pragma stage vertex
 layout(location = 0) in vec4 Position;

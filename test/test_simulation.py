@@ -15,9 +15,9 @@ class TestSimulationConfig(unittest.TestCase):
         self.assertTrue(cfg.enable_analog)
         self.assertEqual(cfg.analog_type, 'rgb')
         self.assertEqual(cfg.samples, 1800)
-        self.assertEqual(cfg.rgb_bandwidth, 4.0e6)
-        self.assertEqual(cfg.luma_bandwidth, 4.0e6)
-        self.assertEqual(cfg.chroma_bandwidth, 1.0e6)
+        self.assertEqual(cfg.rgb_bandwidth, 7.0e6)
+        self.assertIsNone(cfg.luma_bandwidth)
+        self.assertIsNone(cfg.chroma_bandwidth)
         self.assertEqual(cfg.ntsc_filter_type, 'adaptive')
         self.assertEqual(cfg.ntsc_luma_trap_depth, 0.0)
         self.assertEqual(cfg.ntsc_system, 'standard')
@@ -93,27 +93,57 @@ class TestAnalogSimulation(unittest.TestCase):
 
     def test_rgb(self):
         samples = 64
-        out = filtering.simulate_rgb(self.img, samples=samples, gamma=2.4, rgb_bandwidth=4.0e6)
+        out = filtering.simulate_rgb(self.img, samples=samples, gamma=2.4, rgb_bandwidth=7.0e6)
         self.assertEqual(out.shape, (24, samples, 3))
         self.assertTrue(np.all(np.isfinite(out)))
         self.assertTrue(np.all((out >= 0.0) & (out <= 1.0)))
 
-        # Via dispatcher
-        out_dispatch = filtering.simulate_analog(self.img, analog_type='rgb', samples=samples, rgb_bandwidth=4.0e6)
+        # Via dispatcher using default rgb_bandwidth (7.0 MHz)
+        out_dispatch = filtering.simulate_analog(self.img, analog_type='rgb', samples=samples)
         np.testing.assert_allclose(out, out_dispatch)
 
     def test_svideo(self):
         samples = 64
-        out = filtering.simulate_svideo(self.img, samples=samples, gamma=2.4, luma_bandwidth=4.0e6, chroma_bandwidth=1.0e6)
+        out = filtering.simulate_svideo(self.img, samples=samples, gamma=2.4, luma_bandwidth=5.6e6, chroma_bandwidth=0.7e6)
         self.assertEqual(out.shape, (24, samples, 3))
         self.assertTrue(np.all(np.isfinite(out)))
         self.assertTrue(np.all((out >= 0.0) & (out <= 1.0)))
 
-        # Via dispatcher with aliases
+        # Via dispatcher with aliases using default S-Video bandwidths (5.6 / 0.7 MHz)
         out_svideo = filtering.simulate_analog(self.img, analog_type='svideo', samples=samples)
         out_dash = filtering.simulate_analog(self.img, analog_type='s-video', samples=samples)
         np.testing.assert_allclose(out, out_svideo)
         np.testing.assert_allclose(out, out_dash)
+
+        # NTSC dispatch retains its own defaults (4.0 / 1.0 MHz) when bandwidths are unspecified
+        out_ntsc_direct = filtering.simulate_ntsc(
+            self.img, samples=samples, gamma=2.4, luma_bandwidth=4.0e6, chroma_bandwidth=1.0e6,
+        )
+        out_ntsc_dispatch = filtering.simulate_analog(self.img, analog_type='ntsc', samples=samples)
+        np.testing.assert_allclose(out_ntsc_direct, out_ntsc_dispatch)
+
+    def test_high_bandwidth_12mhz(self):
+        pattern = np.zeros((8, 640, 3), dtype=np.float32)
+        pattern[:, ::2, :] = 1.0
+
+        out_rgb_4 = filtering.simulate_rgb(pattern, samples=1800, rgb_bandwidth=4.0e6)
+        out_rgb_12 = filtering.simulate_rgb(pattern, samples=1800, rgb_bandwidth=12.0e6)
+        out_sv_4 = filtering.simulate_svideo(pattern, samples=1800, luma_bandwidth=4.0e6, chroma_bandwidth=0.7e6)
+        out_sv_12 = filtering.simulate_svideo(pattern, samples=1800, luma_bandwidth=12.0e6, chroma_bandwidth=0.7e6)
+
+        for out in (out_rgb_12, out_sv_12):
+            self.assertEqual(out.shape, (8, 1800, 3))
+            self.assertTrue(np.all(np.isfinite(out)))
+            self.assertTrue(np.all((out >= 0.0) & (out <= 1.0)))
+
+        # 12 MHz preserves substantially more high-frequency modulation than 4 MHz
+        self.assertGreater(np.ptp(out_rgb_12[4, 200:1600, 0]), np.ptp(out_rgb_4[4, 200:1600, 0]) + 0.5)
+        self.assertGreater(np.ptp(out_sv_12[4, 200:1600, 0]), np.ptp(out_sv_4[4, 200:1600, 0]) + 0.5)
+
+        # Solid interior DC is preserved accurately at 12 MHz
+        solid = np.full((8, 320, 3), 0.5, dtype=np.float32)
+        out_dc = filtering.simulate_rgb(solid, samples=1800, gamma=2.4, rgb_bandwidth=12.0e6)
+        np.testing.assert_allclose(out_dc[:, 10:-10], 0.5 ** 2.4, atol=1e-5, rtol=0)
 
     def test_ntsc_filters(self):
         samples = 64
@@ -1390,9 +1420,9 @@ class TestCLIParser(unittest.TestCase):
         self.assertEqual(args.scanline_method, DEFAULT_CONFIG.scanline_method)
         self.assertTrue(args.enable_analog)
         self.assertEqual(args.analog_type, 'rgb')
-        self.assertEqual(args.rgb_bandwidth, 4.0e6)
-        self.assertEqual(args.luma_bandwidth, 4.0e6)
-        self.assertEqual(args.chroma_bandwidth, 1.0e6)
+        self.assertEqual(args.rgb_bandwidth, 7.0e6)
+        self.assertIsNone(args.luma_bandwidth)
+        self.assertIsNone(args.chroma_bandwidth)
         self.assertEqual(args.ntsc_filter_type, 'adaptive')
         self.assertEqual(args.ntsc_luma_trap_depth, 0.0)
         self.assertEqual(args.ntsc_system, 'standard')

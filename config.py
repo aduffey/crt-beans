@@ -8,9 +8,9 @@ class SimulationConfig:
     analog_type: str = 'rgb'  # 'none'/'linearize', 'rgb', 'svideo', 'ntsc'
     samples: int = 1800  # 900, 1440, 1800, 2880
     gamma: float = 2.4
-    rgb_bandwidth: float = 4.0e6      # 4.0 MHz for RGB
-    luma_bandwidth: float = 4.0e6     # 4.0 MHz for S-Video and NTSC luma
-    chroma_bandwidth: float = 1.0e6   # 1.0 MHz for S-Video and NTSC chroma
+    rgb_bandwidth: float = 7.0e6      # 7.0 MHz for RGB
+    luma_bandwidth: float | None = None    # Default: 5.6 MHz for S-Video, 4.0 MHz for NTSC
+    chroma_bandwidth: float | None = None  # Default: 0.7 MHz for S-Video, 1.0 MHz for NTSC
 
     # NTSC composite options
     ntsc_filter_type: str = 'adaptive'  # 'adaptive', 'comb', 'notch'

@@ -161,13 +161,15 @@ All bandwidth values are in MHz.
 
 | Parameter | Preset | Default | Range |
 | --- | --- | --- | --- |
-| Video bandwidth | RGB | 4.0 | 0.6–6.0 |
-| Luma bandwidth | S-Video and NTSC | 4.0 | 0.6–6.0 |
-| Chroma bandwidth | S-Video and NTSC | 1.0 | 0.6–2.0 |
+| Video bandwidth | RGB | 7.0 | 0.6–12.0 |
+| Luma bandwidth | S-Video | 5.6 | 0.6–12.0 |
+| Chroma bandwidth | S-Video | 0.7 | 0.6–2.0 |
+| Luma bandwidth | NTSC | 4.0 | 0.6–6.0 |
+| Chroma bandwidth | NTSC | 1.0 | 0.6–2.0 |
 
 Video bandwidth applies the same filtering to all three RGB channels. Chroma bandwidth is the nominal −6 dB (half-amplitude) frequency of the low-pass filter applied to each color channel.
 
-In the NTSC presets, these parameters control filtering before the signals are combined into composite video. The decoder also applies a fixed carrier-locked chroma low-pass filter with a −6 dB point at approximately 1.2 MHz (subcarrier / 3).
+In the S-Video presets, luma and chroma bandwidths represent the combined end-to-end (console plus TV) response. In the NTSC presets, these parameters control filtering before the signals are combined into composite video, and the decoder applies an additional fixed carrier-locked chroma low-pass filter with a −6 dB point at approximately 1.2 MHz (subcarrier / 3).
 
 ### Luma trap depth
 

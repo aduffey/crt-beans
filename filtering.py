@@ -632,7 +632,7 @@ def simulate_rgb(
     image_in: np.ndarray,
     samples: int = 1800,
     gamma: float = 2.4,
-    rgb_bandwidth: float = 4.0e6,
+    rgb_bandwidth: float = 7.0e6,
 ) -> np.ndarray:
     """Simulate an analog RGB signal with per-channel horizontal low-pass filtering."""
     in_h, in_w, _ = image_in.shape
@@ -650,8 +650,8 @@ def simulate_svideo(
     image_in: np.ndarray,
     samples: int = 1800,
     gamma: float = 2.4,
-    luma_bandwidth: float = 4.0e6,
-    chroma_bandwidth: float = 1.0e6,
+    luma_bandwidth: float = 5.6e6,
+    chroma_bandwidth: float = 0.7e6,
 ) -> np.ndarray:
     """Simulate an S-Video signal with separate luma and chroma horizontal filtering."""
     in_h, in_w, _ = image_in.shape
@@ -762,9 +762,9 @@ def simulate_analog(
     analog_type: str = 'rgb',
     samples: int = 1800,
     gamma: float = 2.4,
-    rgb_bandwidth: float = 4.0e6,
-    luma_bandwidth: float = 4.0e6,
-    chroma_bandwidth: float = 1.0e6,
+    rgb_bandwidth: float = 7.0e6,
+    luma_bandwidth: float | None = None,
+    chroma_bandwidth: float | None = None,
     ntsc_filter_type: str = 'adaptive',
     ntsc_system: str = 'standard',
     ntsc_frame_count: int = 0,
@@ -780,14 +780,18 @@ def simulate_analog(
     if atype == 'rgb':
         return simulate_rgb(image_in, samples, gamma, rgb_bandwidth)
     elif atype in ('svideo', 's-video'):
-        return simulate_svideo(image_in, samples, gamma, luma_bandwidth, chroma_bandwidth)
+        svideo_luma = 5.6e6 if luma_bandwidth is None else luma_bandwidth
+        svideo_chroma = 0.7e6 if chroma_bandwidth is None else chroma_bandwidth
+        return simulate_svideo(image_in, samples, gamma, svideo_luma, svideo_chroma)
     elif atype in ('ntsc', 'composite'):
+        ntsc_luma = 4.0e6 if luma_bandwidth is None else luma_bandwidth
+        ntsc_chroma = 1.0e6 if chroma_bandwidth is None else chroma_bandwidth
         return simulate_ntsc(
             image_in,
             samples=samples,
             gamma=gamma,
-            luma_bandwidth=luma_bandwidth,
-            chroma_bandwidth=chroma_bandwidth,
+            luma_bandwidth=ntsc_luma,
+            chroma_bandwidth=ntsc_chroma,
             ntsc_filter_type=ntsc_filter_type,
             ntsc_system=ntsc_system,
             ntsc_frame_count=ntsc_frame_count,
