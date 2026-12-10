@@ -110,7 +110,7 @@ Controls whether even-numbered frames show the top/odd field (`0`, default) or t
 Each preset simulates a different video connection:
 
 - `crt-beans` and `crt-beans-fast`: Clean CRT look without analog signal blurring.
-- `crt-beans-vga` and `crt-beans-fast-vga`: Clean CRT look with VGA line doubling, sharper monitor-like scanlines, and no mask by default.
+- [`crt-beans-vga`](../../system-presets/crt-beans-vga.slangp) and [`crt-beans-fast-vga`](../../system-presets/crt-beans-fast-vga.slangp): Clean CRT look with VGA line doubling, sharper monitor-like scanlines, and no mask by default.
 - `crt-beans-rgb` and `crt-beans-fast-rgb`: RGB connection with horizontal softness across red, green, and blue.
 - `crt-beans-s-video` and `crt-beans-fast-s-video`: S-Video connection with separate sharpness for brightness (luma) and color (chroma).
 - `crt-beans-ntsc` and `crt-beans-fast-ntsc`: NTSC composite connection, including classic composite artifacts such as dot crawl, color bleeding, and rainbow effects.
@@ -175,7 +175,7 @@ Choose the system you are playing, or **Standard NTSC** for a generic composite 
 
 ### Console preset defaults
 
-The [console presets](../../ntsc-systems/) (available in both normal and fast variants) come pre-configured to approximate each console's composite video output paired with a typical TV filter for its era.
+The [console presets](../../system-presets/) (available in both normal and fast variants) come pre-configured to approximate each console's composite video output paired with a typical TV filter for its era.
 
 | System | Luma (MHz) | Chroma (MHz) | Luma trap depth | Y/C filter |
 | --- | ---: | ---: | ---: | --- |

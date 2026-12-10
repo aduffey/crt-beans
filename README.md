@@ -37,11 +37,11 @@ See the [parameter documentation](slang-shaders/shaders/docs/parameters.md) for 
 | `crt-beans-rgb.slangp` | RGB connection with configurable bandwidth. |
 | `crt-beans-s-video.slangp` | S-Video with separate luma and chroma filtering. |
 | `crt-beans-ntsc.slangp` | NTSC composite with color artifacts and selectable Y/C separation. |
-| `crt-beans-vga.slangp` | VGA line doubling below 350 lines, monitor-like beam widths, and no mask by default. |
+| [`system-presets/crt-beans-vga.slangp`](slang-shaders/system-presets/crt-beans-vga.slangp) | VGA line doubling below 350 lines, monitor-like beam widths, and no mask by default. |
 
 Each preset has a fast variant without glow: `crt-beans-fast.slangp`, `crt-beans-fast-rgb.slangp`, and so on.
 
-The [`ntsc-systems/`](slang-shaders/ntsc-systems/) directory has normal and fast NTSC presets for all eight console timing models. These presets set the console timing, encoder bandwidths, luma trap depth, and Y/C filter. NES through Saturn use notch decoding. PlayStation and Nintendo 64 use adaptive comb decoding. See the [console preset notes](slang-shaders/shaders/docs/parameters.md#console-preset-defaults) for the hardware approximations.
+The [`system-presets/`](slang-shaders/system-presets/) directory contains the VGA presets and normal and fast NTSC presets for all eight console timing models. The NTSC presets set the console timing, encoder bandwidths, luma trap depth, and Y/C filter. NES through Saturn use notch decoding. PlayStation and Nintendo 64 use adaptive comb decoding. See the [console preset notes](slang-shaders/shaders/docs/parameters.md#console-preset-defaults) for the hardware approximations.
 
 For best results:
 
