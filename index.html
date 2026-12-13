@@ -29,5 +29,15 @@
 <figure><figcaption>Original</figcaption><a href="original.png"><img style="--source-width: 256px" width="256" height="240" src="original.png" alt="Original source image"></a></figure>
 <figure><figcaption>Scaled</figcaption><a href="scaled.png"><img style="--source-width: 1755px" width="1755" height="1440" src="scaled.png" alt="Scaled source image"></a></figure>
 <figure><figcaption>crt-beans</figcaption><a href="crt-beans.png"><img style="--source-width: 1755px" width="1755" height="1440" src="crt-beans.png" alt="Image rendered with the crt-beans shader"></a></figure>
+<section aria-labelledby="scaled-method">
+  <h2 id="scaled-method">How I made the scaled reference</h2>
+  <p>I used the same source screenshot and viewport size as the crt-beans render.</p>
+  <ol>
+    <li><strong>Convert to linear light.</strong> I normalized each RGB channel to the 0–1 range and raised it to the power of 2.4. This is the CRT gamma I use in crt-beans.</li>
+    <li><strong>Scale to 1755 × 1440.</strong> I used a box filter to preserve the shape of the original pixels. Where an output pixel straddles a source-pixel edge, its color is the average of the source colors, weighted by how much of the output pixel each one covers.</li>
+    <li><strong>Match the average brightness.</strong> I multiplied each linear RGB channel by 0.9 to match the default maximum scanline size in crt-beans. Even a solid white field needs darker gaps for the scanlines to remain visible. Since the bright parts can only reach display white, those gaps lower the average light output.</li>
+    <li><strong>Encode as sRGB.</strong> I applied the sRGB transfer function, including its linear section near black, and saved the result as an 8-bit PNG tagged sRGB. All calculations before the final 8-bit conversion used floating point.</li>
+  </ol>
+</section>
 </main>
 </html>
