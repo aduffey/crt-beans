@@ -6,14 +6,28 @@
 <style>
   html { color-scheme: dark; font: 1rem/1.5 system-ui, sans-serif; }
   body { max-width: 72rem; margin: auto; padding: 1rem; }
-  figure { margin: 2rem 0; }
-  img { display: block; max-width: 100%; height: auto; }
+  figure { margin: 2rem 0; overflow-x: auto; }
+  img {
+    display: block;
+    width: calc(var(--source-width) / var(--pixel-ratio, 1));
+    height: auto;
+    image-rendering: pixelated;
+  }
   figcaption { margin-bottom: .5rem; }
 </style>
+<script>
+  function matchDisplayDensity() {
+    const ratio = window.devicePixelRatio;
+    document.documentElement.style.setProperty('--pixel-ratio', ratio);
+    const resolution = matchMedia(`(resolution: ${ratio}dppx)`);
+    resolution.addEventListener('change', matchDisplayDensity, { once: true });
+  }
+  matchDisplayDensity();
+</script>
 <main>
 <h1>crt-beans image comparison</h1>
-<figure><figcaption>Original</figcaption><a href="original.png"><img src="original.png" alt="Original source image"></a></figure>
-<figure><figcaption>Scaled</figcaption><a href="scaled.png"><img src="scaled.png" alt="Scaled source image"></a></figure>
-<figure><figcaption>crt-beans</figcaption><a href="crt-beans.png"><img src="crt-beans.png" alt="Image rendered with the crt-beans shader"></a></figure>
+<figure><figcaption>Original</figcaption><a href="original.png"><img style="--source-width: 256px" width="256" height="240" src="original.png" alt="Original source image"></a></figure>
+<figure><figcaption>Scaled</figcaption><a href="scaled.png"><img style="--source-width: 1755px" width="1755" height="1440" src="scaled.png" alt="Scaled source image"></a></figure>
+<figure><figcaption>crt-beans</figcaption><a href="crt-beans.png"><img style="--source-width: 1755px" width="1755" height="1440" src="crt-beans.png" alt="Image rendered with the crt-beans shader"></a></figure>
 </main>
 </html>
